@@ -9,7 +9,8 @@ const fieldsLabels={animal_type:"Animal type",breeding_status:"Breeding status",
 const typeNames={create:"Add animal",edit:"Edit animal",birth:"Quick calving",sale:"Record sale",death:"Death loss",bull_turnout:"Bull turnout"};
 function toast(s){$("toast").textContent=s;$("toast").classList.add("show");clearTimeout(timer);timer=setTimeout(()=>$("toast").classList.remove("show"),4500)}
 function setConnection(){const ready=$("offline_ready");if(ready)ready.textContent=navigator.serviceWorker?.controller?"Offline app shell ready":"Keep internet connected until offline installation is ready.";const el=$("connection");const offline=!navigator.onLine||connection==="offline";el.textContent=offline?"Offline":connection==="online"?"Online":"Not verified";el.className="pill "+(offline?"offline":connection==="online"?"online":"");const p=$("pending_status");if(p)p.textContent=state?state.queue.length+" pending":"";const e=$("sync_status");if(e)e.textContent=busy?"Syncing…":syncError||((state?.lastSync)?"Last sync "+new Date(state.lastSync).toLocaleString():"Not synced yet")}
-function rows(){return R.project(state?.rows||[],state?.queue||[])}
+function canSell(owner){return R.maySeeSales(owner,state?.username,state?.saleAdmin===true)}
+function rows(){return R.privateSalesRows(R.project(state?.rows||[],state?.queue||[]),state?.username,state?.saleAdmin===true)}
 function rowByKey(k){return rows().find(r=>R.rowKey(r)===k)}
 function navigate(view,sel=null){route=view;selection=sel;render();window.scrollTo(0,0)}
 function options(values,value,blank="Not entered"){const v=text(value);let arr=[...values];if(v&&!arr.includes(v))arr.push(v);return arr.map(x=>'<option value="'+attr(x)+'"'+(x===v?" selected":"")+'>'+esc(x||blank)+'</option>').join("")}
@@ -39,6 +40,7 @@ function listPage(mode){
 }
 function filterList(){let el=$("animal_list");if(!el)return;let q=($("search")?.value||"").trim().toLowerCase(),owner=$("filter_owner")?.value||"",s=$("filter_status")?.value||"Active";
  let all=rows().filter(r=>(s==="All records"||R.status(r)===s)&&(!owner||r.owner===owner));
+ if(route==="sale_list")all=all.filter(r=>canSell(r.owner));
  if(route==="birthlist")all=all.filter(r=>!["Calf","Bull","Steer"].includes(r.record.animal_type));
  if(route==="bulls")all=all.filter(r=>r.record.animal_type==="Bull");
  if(q)all=all.filter(r=>[r.owner,r.animal_id,R.tag(r)+" "+r.animal_id,R.tag(r)+r.animal_id,r.record.pasture,r.record.comments].some(v=>text(v).toLowerCase().includes(q)));
@@ -55,7 +57,7 @@ function recordFields(rec){
  if(k==="comments")return area(k,label,v);
  return input(k,label,v,k==="bull_purchase_price"?'inputmode="decimal" maxlength="12"':'maxlength="200"')}).join("");
 }
-function detail(r){let rec=r.record;return back(lastRoute)+'<section class="panel">'+summary(r)+(r.pending?'<p class="notice">Changes awaiting upload</p>':"")+'<hr><div class="summary-list">'+[["Status",R.status(r)],["Pasture",rec.pasture],["Bred / calving",rec.breeding_status],["Due date",rec.estimated_due_date],["Calving date",rec.actual_calving_date],["Cow year",rec.cow_year],["Color",rec.cow_color],["Dam",rec.dam],["Last edited by",rec.last_edited_by]].map(([k,v])=>'<span>'+esc(k)+'</span><strong>'+esc(v||"—")+'</strong>').join("")+'</div>'+(rec.comments?'<p>'+esc(rec.comments)+'</p>':"")+'</section>'+(R.status(r)==="Active"?'<div class="actions">'+goButton("edit","Edit animal","Pasture, breeding and more")+(!["Calf","Bull","Steer"].includes(rec.animal_type)?goButton("birth","Quick calving","Record one or more calves"):"")+(rec.animal_type==="Bull"?goButton("turnout","Bull turnout","Planned or completed"):"")+goButton("sale","Record sale","Keep history")+goButton("death","Record death loss","Keep history")+'</div>':"")+(rec.animal_type==="Bull"?'<section class="panel"><h3>Purchase / turnout history</h3><p>From: '+esc(rec.bull_from||"—")+' · '+esc(rec.bull_purchase_date||"—")+' · '+esc(rec.bull_purchase_price||"—")+'</p>'+listEvents(rec.bull_turnouts,"turnout_date","turnout_pasture","turnout_status")+'</section>':"")}
+function detail(r){let rec=r.record;return back(lastRoute)+'<section class="panel">'+summary(r)+(r.pending?'<p class="notice">Changes awaiting upload</p>':"")+'<hr><div class="summary-list">'+[["Status",R.status(r)],["Pasture",rec.pasture],["Bred / calving",rec.breeding_status],["Due date",rec.estimated_due_date],["Calving date",rec.actual_calving_date],["Cow year",rec.cow_year],["Color",rec.cow_color],["Dam",rec.dam],["Last edited by",rec.last_edited_by]].map(([k,v])=>'<span>'+esc(k)+'</span><strong>'+esc(v||"—")+'</strong>').join("")+'</div>'+(rec.comments?'<p>'+esc(rec.comments)+'</p>':"")+'</section>'+(R.status(r)==="Sold"&&canSell(r.owner)?'<section class="panel"><h3>Private sale details</h3><p>'+esc([rec.sale_date,rec.sale_price?"$"+rec.sale_price:"",rec.sale_buyer,rec.sale_notes].filter(Boolean).join(" · ")||"No sale details recorded")+'</p></section>':"")+(R.status(r)==="Active"?'<div class="actions">'+goButton("edit","Edit animal","Pasture, breeding and more")+(!["Calf","Bull","Steer"].includes(rec.animal_type)?goButton("birth","Quick calving","Record one or more calves"):"")+(rec.animal_type==="Bull"?goButton("turnout","Bull turnout","Planned or completed"):"")+(canSell(r.owner)?goButton("sale","Record sale","Keep history"):"")+goButton("death","Record death loss","Keep history")+'</div>':"")+(rec.animal_type==="Bull"?'<section class="panel"><h3>Purchase / turnout history</h3><p>From: '+esc(rec.bull_from||"—")+' · '+esc(rec.bull_purchase_date||"—")+' · '+esc(rec.bull_purchase_price||"—")+'</p>'+listEvents(rec.bull_turnouts,"turnout_date","turnout_pasture","turnout_status")+'</section>':"")}
 function listEvents(v,...keys){if(typeof v==="string"){try{v=JSON.parse(v)}catch{v=[]}}if(!Array.isArray(v)||!v.length)return '<p class="small">No turnout history yet.</p>';return v.map(x=>'<div class="queueitem">'+keys.map(k=>esc(x[k]||"")).join(" · ")+'</div>').join("")}
 function editPage(r){let rec=r?.record||{animal_type:selection==="newbull"?"Bull":"Cow"};return back(r?"detail":"home")+'<section class="panel"><h2>'+(r?"Edit "+esc(r.animal_id):selection==="newbull"?"Add bull":"Add animal")+'</h2>'+(r?'<p>'+esc(r.owner)+' · '+esc(R.tag(r))+' '+esc(r.animal_id)+'</p>':"")+'<form class="stack" data-form="'+(r?"edit":"create")+'"><div class="fields">'+(r?"":select("owner","Owner",R.OWNERS,R.OWNERS[0],"required")+input("animal_id","Animal ID","","required maxlength=80")+select("tag_color","Tag color (automatic by owner)",["","G","W","Y","O","R","B","TEAL","P"],""))+recordFields(rec)+'</div>'+pastureList()+'<button type="submit" class="full">Save to phone</button></form><p class="small">'+(r?"Owner and ID changes are reserved for the full website. ":"")+"The cloud record will update when the pending entry syncs successfully.</p></section>"}
 function calfCard(i,r){return '<div class="calf-card" data-calf><div class="row"><h3>Calf '+i+'</h3>'+button("remove_calf","Remove","secondary")+'</div><div class="fields">'+select("cowner_"+i,"Owner",R.OWNERS,r.owner,"required")+input("cid_"+i,"Calf tag ID","","required maxlength=80")+input("cdate_"+i,"Birth date",R.today(),'type=date required max="'+R.today()+'"')+select("csex_"+i,"Calf sex",["Heifer","Bull","Unknown"],"Heifer")+select("ccolor_"+i,"Calf color",R.COLORS,"")+input("cease_"+i,"Calving ease","","maxlength=200")+pasture("cpasture_"+i,"Pasture",r.record.pasture||"")+area("cnotes_"+i,"Notes")+'</div></div>'}
@@ -73,6 +75,7 @@ function render(){if(!state){renderAuth();setConnection();return}navDraw();let r
  else if(route==="detail")root.innerHTML=detail(r);
  else if(route==="edit")root.innerHTML=editPage(r);
  else if(route==="birth")root.innerHTML=birthPage(r);
+ else if(route==="sale"&&!canSell(r.owner))root.innerHTML=back("detail")+'<section class="panel"><p>Only the owner or administrator can record this sale.</p></section>';
  else if(route==="sale"||route==="death")root.innerHTML=statusPage(r,route);
  else if(route==="turnout")root.innerHTML=turnoutPage(r);
  else root.innerHTML=home();
@@ -82,6 +85,7 @@ function render(){if(!state){renderAuth();setConnection();return}navDraw();let r
 }
 async function saveState(next){
  if(writing)throw Error("Another local save is in progress. Please retry.");
+ next={...next,rows:R.privateSalesRows(next.rows||[],next.username,next.saleAdmin===true)};
  writing=true;const expected=vault.rev;
  try{const env=await R.encrypt(next,vault.key,vault.email,vault.salt,expected+1);await R.writeVault(env,expected);vault.rev=expected+1;state=next}finally{writing=false}
 }
@@ -103,6 +107,7 @@ async function sync(force=false){
    const op=state.queue[0];if(text(op.target.version).startsWith("@"))throw Error("A pending dependency is unresolved; review the queue.");
    let receipt;
    try{receipt=await api.commit(state.session.token,op)}catch(e){
+    if(e.code==="42501"&&op.type==="sale"){const n=R.clone(state);n.blocked={op_id:op.op_id,message:e.message};await saveState(n);throw Error(e.message)}
     if(e.status===401||e.status===403)throw Error("Sign in again to reconnect. Your pending entries remain saved.");
     if(e.code==="40001"||e.code==="23505"||(e.status>=400&&e.status<500&&e.status!==429)){const n=R.clone(state);n.blocked={op_id:op.op_id,message:e.message};await saveState(n);throw Error(e.message)}
     throw e;
@@ -110,7 +115,7 @@ async function sync(force=false){
    const next=R.reconcile(state,op,receipt);await saveState(next);
   }
   const result=await api.list(state.session.token);
-  await saveState({...state,username:result.username,rows:result.rows,lastSync:new Date().toISOString(),blocked:null});
+  await saveState({...state,username:result.username,saleAdmin:result.saleAdmin===true,rows:result.rows,lastSync:new Date().toISOString(),blocked:null});
   connection="online";
  }catch(e){syncError=e.message||"Sync did not finish. Entries remain pending.";if(e.status===0||!navigator.onLine)connection="offline";if(e.status===401||e.status===403)syncError="Sign in again or ask the administrator to enable your account. Changes remain pending.";toast(syncError)}
  finally{busy=false;if(state&&!isForm()){if(["lookup","birthlist","bulls","sale_list","death_list"].includes(route)){filterList();navDraw()}else render()}setConnection()}
@@ -119,14 +124,15 @@ async function unlock(email,password){
  if(!crypto.subtle||!window.indexedDB)throw Error("Use Safari or Chrome over HTTPS. Encrypted device storage is required.");
  email=email.trim().toLowerCase();if(!email||!password)throw Error("Enter your email and password.");
  const existing=await R.readVault(email);
- if(existing){const salt=R.unb64(existing.salt),key=await R.derive(password,salt);let decoded;try{decoded=await R.decrypt(existing,key)}catch{throw Error("Cannot unlock this device. Use the password last used to download the records. If your cloud password changed, unlock using the previous password first, then reconnect in Sync.")}vault={email,key,salt,rev:existing.rev};state=decoded;connection=navigator.onLine?"unknown":"offline";navigate("home");void sync();return}
+ if(existing){const salt=R.unb64(existing.salt),key=await R.derive(password,salt);let decoded;try{decoded=await R.decrypt(existing,key)}catch{throw Error("Cannot unlock this device. Use the password last used to download the records. If your cloud password changed, unlock using the previous password first, then reconnect in Sync.")}vault={email,key,salt,rev:existing.rev};state=decoded;await saveState({...decoded,saleAdmin:decoded.saleAdmin===true});connection=navigator.onLine?"unknown":"offline";navigate("home");void sync();return}
  if(!navigator.onLine)throw Error("First sign-in requires internet to download the cattle.");
  const session=await api.login(email,password),result=await api.list(session.token);
  const salt=R.random(16),key=await R.derive(password,salt);
- vault={email,key,salt,rev:0};await saveState({uid:session.uid,username:result.username,session,rows:result.rows,queue:[],lastSync:new Date().toISOString(),blocked:null});
+ vault={email,key,salt,rev:0};await saveState({uid:session.uid,username:result.username,saleAdmin:result.saleAdmin===true,session,rows:result.rows,queue:[],lastSync:new Date().toISOString(),blocked:null});
  connection="online";if(navigator.storage?.persist)navigator.storage.persist().catch(()=>{});navigate("home");
 }
 async function queue(op){
+ if(op.type==="sale"&&!canSell(op.target.owner))throw Error("Only the owner or administrator can record this sale.");
  if(busy||writing)throw Error("Sync is in progress. Wait a moment and try Save again.");
  if(op.type!=="create"){const current=rowByKey(R.rowKey(op.target));if(!current||String(current.updated_at)!==String(op.target.version))throw Error("Animal changed while the form was open. Return to its details and review before saving.");if(R.status(current)!=="Active")throw Error("This animal is no longer active.")}
  op.op_id=crypto.randomUUID();const next=R.clone(state);next.queue.push(op);await saveState(next);toast("Saved on this phone. "+state.queue.length+" pending.");navigate("home");void sync();

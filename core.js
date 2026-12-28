@@ -6,6 +6,11 @@ const TAGS={DUANE:"W",DARRICK:"G",DUSTIN:"Y",DEVIN:"O",DARRON:"R",ROSELYNN:"B",K
 const COLORS=["","BLACK","RED","BWF","BB","RWF","RB","BBZ","RBZ"];
 const FIELDS=["days_bred","breeding_status","estimated_due_date","actual_calving_date","calving_ease","dam","calf_sex","calf_color","cow_color","cow_year","animal_type","comments","pasture","bull_from","bull_purchase_date","bull_purchase_price"];
 const clone=x=>JSON.parse(JSON.stringify(x));
+const SALE_PRIVATE_FIELDS=new Set(["sale_date","sale_price","sale_buyer","sale_notes"]);
+const maySeeSales=(owner,username,admin=false)=>admin===true||(OWNERS.slice(0,-1).some(v=>v.toLowerCase()===String(username??"").trim().toLowerCase())&&String(owner??"").trim().toLowerCase()===String(username??"").trim().toLowerCase());
+function maskSales(value){if(Array.isArray(value))return value.map(maskSales);if(value&&typeof value==="object")return Object.fromEntries(Object.entries(value).map(([k,v])=>[k,SALE_PRIVATE_FIELDS.has(k)?"":maskSales(v)]));return value}
+function privateSalesRows(rows,username,admin=false){return rows.map(r=>maySeeSales(r.owner,username,admin)?r:{...r,record:maskSales(r.record||{})})}
+
 const key=(o,i)=>JSON.stringify([String(o??"").trim().toLowerCase(),String(i??"").trim().toLowerCase()]);
 const rowKey=r=>key(r.owner,r.animal_id);
 const status=r=>r.record.herd_status||"Active";
@@ -79,7 +84,8 @@ class Api{
  async login(email,password){return this.session(await this.request("/auth/v1/token?grant_type=password",{email,password}))}
  async refresh(refresh_token){return this.session(await this.request("/auth/v1/token?grant_type=refresh_token",{refresh_token}))}
  session(data){if(!data.access_token||!data.refresh_token||!data.user?.id)throw Error("Sign-in was not confirmed.");return {token:data.access_token,refresh:data.refresh_token,expires:Number(data.expires_at)||Math.floor(Date.now()/1000)+(Number(data.expires_in)||3600),uid:data.user.id}}
- async list(token){let rows=[],after=0,username="";for(let page=0;page<2000;page++){const x=await this.request("/rest/v1/rpc/ranch_offline_list",{p_after:after,p_limit:500},token);if(!Array.isArray(x.rows)||!x.username)throw Error("Unrecognized cattle response.");username=x.username;rows.push(...x.rows.map(normalizeRow));if(x.rows.length<500)return {username,rows};const last=x.rows.at(-1).id;if(!(last>after))throw Error("Cattle list did not advance.");after=last;}throw Error("Too many pages; download incomplete.")}
+ async list(token){let rows=[],after=0,username="",saleAdmin=null;for(let page=0;page<2000;page++){const x=await this.request("/rest/v1/rpc/ranch_offline_list",{p_after:after,p_limit:500},token);if(!Array.isArray(x.rows)||!x.username)throw Error("Unrecognized cattle response.");username=x.username;saleAdmin=saleAdmin===null?x.sale_admin===true:saleAdmin&&x.sale_admin===true;rows.push(...x.rows.map(normalizeRow));if(x.rows.length<500)return {username,saleAdmin,rows:privateSalesRows(rows,username,saleAdmin)};const last=x.rows.at(-1).id;if(!(last>after))throw Error("Cattle list did not advance.");after=last;}throw Error("Too many pages; download incomplete.")}
+
  commit(token,op){return this.request("/rest/v1/rpc/ranch_offline_commit",{p_operation:op},token)}
 }
 const b64=u=>{let s="";for(let n=0;n<u.length;n+=8192)s+=String.fromCharCode(...u.subarray(n,n+8192));return btoa(s)};
@@ -93,6 +99,6 @@ async function readVault(email){const db=await database();return new Promise((re
 async function writeVault(env,expected){const db=await database();return new Promise((res,rej)=>{const tx=db.transaction("vaults","readwrite"),store=tx.objectStore("vaults"),req=store.get(env.email);let mismatch=false;
  req.onsuccess=()=>{if((req.result?.rev??0)!==expected){mismatch=true;tx.abort()}else store.put(env)};
  tx.oncomplete=()=>{db.close();res()};tx.onabort=tx.onerror=()=>{db.close();rej(Error(mismatch?"Another open ranch window changed device storage. Close this window and reopen the app.":"Device storage is full or unavailable; change not saved."))}})}
-root.Ranch={OWNERS,TAGS,COLORS,FIELDS,clone,key,rowKey,status,today,validDate,target,tag,sort,safeKey,normalizeRow,project,reconcile,dependentIds,Api,ApiError,b64,unb64,random,derive,encrypt,decrypt,readVault,writeVault};
+root.Ranch={OWNERS,TAGS,COLORS,FIELDS,clone,maySeeSales,privateSalesRows,key,rowKey,status,today,validDate,target,tag,sort,safeKey,normalizeRow,project,reconcile,dependentIds,Api,ApiError,b64,unb64,random,derive,encrypt,decrypt,readVault,writeVault};
 if(typeof module!=="undefined")module.exports=root.Ranch;
 })(typeof window!=="undefined"?window:globalThis);
