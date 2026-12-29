@@ -21,6 +21,112 @@ const tag=r=>TAGS[r.owner]||r.record.tag_color||"";
 const sort=(a,b)=>a.owner.localeCompare(b.owner)||String(a.animal_id).localeCompare(b.animal_id,undefined,{numeric:true,sensitivity:"base"});
 function safeKey(s){if(/^sb_publishable_[A-Za-z0-9_-]+$/.test(s))return true;try{let p=s.split(".");return p.length===3&&JSON.parse(atob(p[1].replace(/-/g,"+").replace(/_/g,"/"))).role==="anon"}catch{return false}}
 function normalizeRow(r){return {id:r.id,owner:r.owner,animal_id:r.animal_id,updated_at:r.updated_at??null,record:{...(r.record||{}),owner:r.owner,animal_id:r.animal_id,tag_color:TAGS[r.owner]||r.record?.tag_color||""}}}
+// Calf crop: match the website's birth/event/annual-history identities.
+// Never infer a birth year from a due date or the cow's year.
+const CROP_DISPOSITIONS=["Not decided","Sold","Keep as replacement heifer","Retained / other","Deceased"];
+const cropText=v=>v==null||["nan","nat","none"].includes(String(v).trim().toLowerCase())?"":String(v).trim();
+function historyList(v){if(typeof v==="string"){try{v=JSON.parse(v)}catch{return []}}return Array.isArray(v)?v.filter(x=>x&&typeof x==="object"&&!Array.isArray(x)):[]}
+function cropSex(v){let s=cropText(v).toLowerCase().replace(/\s+/g," ");return ["h","heifer","heifer calf","f","female","female calf"].includes(s)?"Heifer":["b","bull","bull calf","m","male","male calf"].includes(s)?"Bull":""}
+function cropYear(born,season){born=cropText(born);season=cropText(season);return validDate(born)?born.slice(0,4):/^\d{4}$/.test(season)&&+season>=1901?season:"No year recorded"}
+function cropOwner(v){let o=cropText(v);return OWNERS.find(x=>x.toUpperCase()===o.toUpperCase())||(o.toUpperCase()==="MAINHERD"?"Main Herd":o)}
+function cropSnapshot(rec){
+ const actual=cropText(rec.actual_calving_date),due=cropText(rec.estimated_due_date);
+ const a=validDate(actual)?actual:"",b=validDate(due)?due:"",d=cropText(rec.breeding_status).toLowerCase()==="bred"?(b||a):(a||b);
+ const yr=d?d.slice(0,4):cropText(rec.season_import_year);
+ if(!/^\d{4}$/.test(yr)||+yr<1901)return historyList(rec.annual_history);
+ const snap={season_year:+yr};
+ for(const field of ["owner","tag_color","animal_id","breeding_status","days_bred","estimated_due_date","actual_calving_date","calving_ease","calf_sex","calf_color","pasture","comments"])snap[field]=cropText(rec[field]);
+ const hist=historyList(rec.annual_history),previous=hist.slice().reverse().find(x=>cropText(x.season_year)===yr);
+ if(previous&&Object.keys(snap).every(k=>cropText(previous[k])===cropText(snap[k])))return hist;
+ return [...hist,{...snap,archive_source:"Before pending offline calving"}];
+}
+function cropRows(records){
+ const byIdentity=new Map(),byBare=new Map(),aliases={...Object.fromEntries(Object.entries(TAGS).map(([o,t])=>[t,o]))};
+ const add=(map,k,r)=>{if(!map.has(k))map.set(k,[]);map.get(k).push(r)};
+ for(const r of records){add(byIdentity,rowKey(r),r);add(byBare,cropText(r.animal_id).toLowerCase(),r);aliases[r.owner.toUpperCase()]=r.owner}
+ const prefixes=Object.keys(aliases).sort((a,b)=>b.length-a.length),codes=Object.values(TAGS).sort((a,b)=>b.length-a.length);
+ const parents=new Map();
+ for(const r of records){
+  const ref=cropText(r.record.dam),up=ref.toUpperCase();if(!ref)continue;
+  let found=null;
+  for(const p of prefixes){if(!up.startsWith(p))continue;const suffix=up.slice(p.length);if(!/^(?:\s*[:\-]\s*|\s+)/.test(suffix))continue;found=byIdentity.get(key(aliases[p],suffix.replace(/^(?:\s*[:\-]\s*|\s+)/,"")))||[];break}
+  if(found===null){found=[...(byBare.get(ref.toLowerCase())||[])];for(const p of codes)if(up.startsWith(p)&&/^\d/.test(up.slice(p.length)))found.push(...(byIdentity.get(key(aliases[p],up.slice(p.length)))||[]));found=[...new Set(found)]}
+  if(found.length===1&&rowKey(found[0])!==rowKey(r))parents.set(rowKey(r),found[0]);
+ }
+ // Reject cyclic lineage references, without hiding valid individual birth records.
+ for(const r of records){let cur=rowKey(r),seen=new Set();while(parents.has(cur)){if(seen.has(cur)){let cycle=cur;do{let next=rowKey(parents.get(cycle));parents.delete(cycle);cycle=next}while(cycle!==cur&&parents.has(cycle));break}seen.add(cur);cur=rowKey(parents.get(cur))}}
+ const explicit=[],eventIndex=new Map(),calfIndex=new Map(),covered=new Set(),explicitDams=new Set();
+ const damRef=r=>(tag(r)||r.owner+":")+" "+r.animal_id;
+ function make(mom,born,sex,color,pasture,source,fallback={},season="",ease=""){
+  const owner=mom?mom.owner:cropOwner(fallback.birth_dam_owner)||cropOwner(fallback.owner);
+  const aid=mom?mom.animal_id:cropText(fallback.birth_dam_id);
+  return {year:cropYear(born,season),owner,tag:mom?tag(mom):(aid&&cropText(fallback.birth_dam_owner)?TAGS[owner]||"":""),animal_id:aid,dam:mom?damRef(mom):cropText(fallback.dam)||(aid?((TAGS[owner]||owner)+" "+aid):""),birth_date:cropText(born),sex:cropSex(sex),color:cropText(color),pasture:cropText(pasture),source,ease:cropText(ease),refs:[],automatic:"",calf:null};
+ }
+ function ref(r,k,kind,born,sex,provisional=false){return {row:r,key:k,kind,birth_date:cropText(born),sex:cropSex(sex),provisional}}
+ function addExplicit(row,mom,eid,co,ci,storage,individual=null){
+  if(storage)row.refs.push(storage);row.calf=individual;
+  if(individual&&["Sold","Deceased"].includes(status(individual)))row.automatic=status(individual);
+  const ck=co&&ci&&validDate(row.birth_date)?JSON.stringify([key(co,ci),row.birth_date]):"";
+  let pos=eid?eventIndex.get(eid):undefined;if(pos===undefined&&ck)pos=calfIndex.get(ck);
+  if(pos===undefined){pos=explicit.length;explicit.push(row)}else{
+   const old=explicit[pos];for(const x of row.refs)if(!old.refs.some(y=>rowKey(y.row)===rowKey(x.row)&&y.key===x.key))old.refs.push(x);
+   if(!old.calf)old.calf=row.calf;if(!old.automatic)old.automatic=row.automatic;
+   if(!validDate(old.birth_date)&&validDate(row.birth_date)){old.birth_date=row.birth_date;old.year=row.year}
+   if(!old.sex)old.sex=row.sex;
+   if(!old.animal_id&&row.animal_id)for(const f of ["owner","tag","animal_id","dam"])old[f]=row[f];
+   for(const f of ["color","pasture","ease"])if(!old[f])old[f]=row[f];
+  }
+  if(eid)eventIndex.set(eid,pos);if(ck)calfIndex.set(ck,pos);
+  if(mom){let m=rowKey(mom);explicitDams.add(m);if(explicit[pos].year!=="No year recorded")covered.add(JSON.stringify([m,explicit[pos].year]))}
+ }
+ for(const r of records){
+  const c=r.record,born=cropText(c.birth_date),eid=cropText(c.birth_event_id);
+  if(!born&&!eid&&!cropSex(c.birth_sex))continue;
+  const qualified=byIdentity.get(key(c.birth_dam_owner,c.birth_dam_id))||[];
+  const mom=qualified.length===1&&rowKey(qualified[0])!==rowKey(r)?qualified[0]:parents.get(rowKey(r));
+  let row=make(mom,born,c.birth_sex,c.birth_color||c.cow_color,c.pasture,"Individual calf record",{...c,owner:r.owner},"",c.birth_calving_ease);
+  addExplicit(row,mom,eid,r.owner,r.animal_id,ref(r,eid?"birth:"+eid:"birth","individual",born,c.birth_sex,!eid&&c.birth_sync_status==="Pending"&&r.pending===true),r);
+ }
+ for(const m of records)for(const e of historyList(m.record.calving_events)){
+  const eid=cropText(e.birth_event_id),co=cropOwner(e.calf_owner)||m.owner,ci=cropText(e.calf_id);
+  if(!eid&&!ci&&!validDate(cropText(e.birth_date)))continue;
+  const row=make(m,e.birth_date,e.birth_sex,e.birth_color,e.pasture,"Saved birth history",{},"",e.birth_calving_ease||e.calving_ease);
+  // The Python report uses json.dumps(..., ensure_ascii=False) for this fallback.
+  const k=eid?"birth:"+eid:ci?"event:["+[co,ci,cropText(e.birth_date)].map(x=>JSON.stringify(x)).join(", ")+"]":"";
+  addExplicit(row,m,eid,co,ci,k?ref(m,k,"event",e.birth_date,e.birth_sex):null);
+ }
+ const legacy=new Map();
+ for(const m of records){
+  const rid=rowKey(m);
+  const candidates=historyList(m.record.annual_history).map(s=>[s,"Archived dam calving",s.season_year]);
+  candidates.push([m.record,"Current dam calving",m.record.season_import_year]);
+  for(const [s,source,season] of candidates){
+   const born=cropText(s.actual_calving_date),sex=cropSex(s.calf_sex);
+   if(!validDate(born)&&!sex&&cropText(s.breeding_status).toLowerCase()!=="calved")continue;
+   const identity=source==="Archived dam calving"?{...m,owner:cropText(s.owner)||m.owner,animal_id:cropText(s.animal_id)||m.animal_id,record:{...m.record,tag_color:cropText(s.tag_color)||tag(m)}}:m;
+   let row=make(identity,born,s.calf_sex,s.calf_color,s.pasture,source,{},season,s.calving_ease);
+   if(source==="Archived dam calving"&&cropText(s.tag_color))row.tag=cropText(s.tag_color);
+   const lk=JSON.stringify([rid,row.year]);
+   if(covered.has(lk)||(row.year==="No year recorded"&&explicitDams.has(rid)))continue;
+   const previous=legacy.get(lk);
+   if(previous&&validDate(previous.birth_date)&&!validDate(row.birth_date)){if(!previous.sex&&row.sex){previous.sex=row.sex;previous.refs[0].sex=row.sex}continue}
+   row.refs=[ref(m,"season:"+row.year,"season",born,s.calf_sex)];
+   legacy.set(lk,row);
+  }
+ }
+ const dated=new Set([...legacy].filter(([,r])=>r.year!=="No year recorded").map(([k])=>JSON.parse(k)[0]));
+ const combined=explicit.concat([...legacy].filter(([k,r])=>r.year!=="No year recorded"||!dated.has(JSON.parse(k)[0])).map(([,r])=>r));
+ return combined.map((r,i)=>{
+  let storage=r.refs[0]||null,saved=null;
+  for(const candidate of r.refs){const prev=historyList(candidate.row.record.calf_crop_records).slice().reverse().find(e=>cropText(e.crop_key)===candidate.key);if(prev){storage=candidate;saved=prev;break}}
+  const disposition=cropText(saved?.disposition)||r.automatic||"Not decided";
+  // An undated or ambiguous entry is visible but cannot be edited on the phone.
+  const editable=!!(storage&&r.sex&&r.year!=="No year recorded"&&storage.sex===r.sex&&storage.birth_date===r.birth_date&&!storage.key.startsWith("event:"));
+  const id=JSON.stringify([storage?rowKey(storage.row):null,storage?.key||"",r.year,r.birth_date,i]);
+  return {...r,storage,editable,id,disposition,weight:cropText(saved?.weight_lb),weaning_date:cropText(saved?.weaning_date),replacement_year:disposition==="Keep as replacement heifer"&&r.sex==="Heifer"&&/^\d{4}$/.test(r.year)?String(+r.year+1):""};
+ }).filter(r=>r.sex).sort((a,b)=>b.year.localeCompare(a.year)||a.owner.localeCompare(b.owner)||a.birth_date.localeCompare(b.birth_date)||String(a.animal_id).localeCompare(String(b.animal_id),undefined,{numeric:true}));
+}
+
 function project(base,queue){
  const map=new Map(base.map(r=>[rowKey(r),normalizeRow(r)]));
  for(const op of queue){
@@ -34,6 +140,11 @@ function project(base,queue){
   if(op.type==="edit")map.set(k,mark(row,op.fields));
   if(op.type==="sale")map.set(k,mark(row,{herd_status:"Sold",sale_date:op.date,sale_price:op.price,sale_buyer:op.buyer,sale_notes:op.notes}));
   if(op.type==="death")map.set(k,mark(row,{herd_status:"Deceased",death_date:op.date,death_reason:op.reason,death_notes:op.notes}));
+  if(op.type==="calf_crop"){
+   const entries=historyList(row.record.calf_crop_records),old=entries.slice().reverse().find(e=>cropText(e.crop_key)===op.crop_key)||{};
+   const updated={...old,crop_key:op.crop_key,crop_year:op.crop_year,disposition:op.disposition,weight_lb:op.weight_lb,weaning_date:op.weaning_date};
+   map.set(k,mark(row,{calf_crop_records:[...entries.filter(e=>cropText(e.crop_key)!==op.crop_key),updated]}));
+  }
   if(op.type==="calf_treatment"){
    let history=row.record.health_events;
    if(typeof history==="string"){try{history=JSON.parse(history)}catch{history=[]}}
@@ -56,7 +167,7 @@ function project(base,queue){
    map.set(k,mark(row,{bull_turnouts:events,...(op.status==="Completed"&&op.update_pasture&&!events.some(e=>e.turnout_status==="Completed"&&e.turnout_date>op.date)?{pasture:op.pasture}:{})}));
   }
   if(op.type==="birth"){
-   let dam=row;
+   let dam=mark(row,{annual_history:cropSnapshot(row.record)});
    for(const c of op.calves){
     const ck=rowKey(c);if(!map.has(ck))map.set(ck,mark({id:marker,owner:c.owner,animal_id:c.animal_id,record:{owner:c.owner,animal_id:c.animal_id,tag_color:TAGS[c.owner]||"",animal_type:"Calf",herd_status:"Active",dam:(tag(dam)||dam.owner+":")+" "+dam.animal_id,birth_sync_status:"Pending",birth_dam_owner:dam.owner,birth_dam_id:dam.animal_id,cow_year:c.birth_date.slice(2,4),cow_color:c.birth_color}},c));
     const due=Date.parse(dam.record.estimated_due_date||""),born=Date.parse(c.birth_date),later=dam.record.breeding_status==="Bred"&&due-born>90*86400000;
@@ -77,6 +188,17 @@ function reconcile(state,op,receipt){
    const row=receipt.rows.find(r=>rowKey(r)===rowKey(later.target));
    if(!row)throw Error("Missing dependent animal in receipt; entry retained.");
    later.target.version=row.updated_at;
+   // A newly queued birth gets its permanent birth event ID from the server.
+   // Keep later crop edits linked even if a treatment or edit is queued between them.
+   if(later.type==="calf_crop"&&later.provisional_birth&&row.record?.birth_event_id){
+    later.crop_key="birth:"+row.record.birth_event_id;delete later.provisional_birth;
+   }
+  }
+ }
+ for(const later of next.queue){
+  if(later.type==="calf_crop"&&later.provisional_birth){
+   const row=receipt.rows.find(r=>rowKey(r)===rowKey(later.target));
+   if(row?.record?.birth_event_id){later.crop_key="birth:"+row.record.birth_event_id;delete later.provisional_birth;}
   }
  }
  next.blocked=null;return next;
@@ -142,6 +264,6 @@ async function readVault(email){const db=await database();return new Promise((re
 async function writeVault(env,expected){const db=await database();return new Promise((res,rej)=>{const tx=db.transaction("vaults","readwrite"),store=tx.objectStore("vaults"),req=store.get(env.email);let mismatch=false;
  req.onsuccess=()=>{if((req.result?.rev??0)!==expected){mismatch=true;tx.abort()}else store.put(env)};
  tx.oncomplete=()=>{db.close();res()};tx.onabort=tx.onerror=()=>{db.close();rej(Error(mismatch?"Another open ranch window changed device storage. Close this window and reopen the app.":"Device storage is full or unavailable; change not saved."))}})}
-root.Ranch={notebookMatch,pastureReport,OWNERS,TAGS,COLORS,FIELDS,clone,maySeeSales,privateSalesRows,key,rowKey,status,today,validDate,target,tag,sort,safeKey,normalizeRow,project,reconcile,dependentIds,Api,ApiError,b64,unb64,random,derive,encrypt,decrypt,readVault,writeVault};
+root.Ranch={cropRows,cropYear,cropSex,CROP_DISPOSITIONS,notebookMatch,pastureReport,OWNERS,TAGS,COLORS,FIELDS,clone,maySeeSales,privateSalesRows,key,rowKey,status,today,validDate,target,tag,sort,safeKey,normalizeRow,project,reconcile,dependentIds,Api,ApiError,b64,unb64,random,derive,encrypt,decrypt,readVault,writeVault};
 if(typeof module!=="undefined")module.exports=root.Ranch;
 })(typeof window!=="undefined"?window:globalThis);
