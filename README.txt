@@ -1,38 +1,42 @@
-4U RANCH — OFFLINE YEARLY CALF CROP UPDATE
+4U RANCH — SEPARATE HISTORICAL TAG IDENTITIES (phone update)
 
-Install in this order:
-1. Run 4U_Ranch_Offline_Calf_Crop_Setup.sql in Supabase SQL Editor.
-   It preserves the installed calf treatment, pasture, and private sales
-   commit functions. It does NOT change existing cattle during installation.
-2. Extract this ZIP. Upload website/app.js, website/core.js, website/sw.js
-   to the existing 4u-ranch-offline GitHub Pages repository, replacing the
-   prior files. Keep index.html, config.js, styles, icons and existing data.
-3. Wait for Pages. On Wi-Fi, open the phone app; close and reopen all app
-   windows, then Sync now. Do not uninstall or clear storage.
+Install in order:
+1. Update the Streamlit GitHub repository with
+   4U_Ranch_app_reused_tag_history.py renamed to app.py at its usual path.
+   Keep the current backup and requirements/secrets. No new SQL is required.
+2. Extract this ZIP. Replace website/app.js, website/core.js and website/sw.js
+   at the root of your existing 4u-ranch-offline GitHub Pages repository.
+   Keep index.html, config.js, styles, icons and encrypted phone storage.
+3. After GitHub Pages finishes, open the phone app on Wi-Fi, close/reopen all
+   app windows, and tap Sync now. Do not uninstall or clear storage.
 
-On Home, tap Calf Crop. Choose a recorded birth year (or All years), owner,
-and a calf by mother's tag or individual calf ID. The report counts heifers
-and bulls; separate twins remain separate. Historical dam-only entries are
-included when a year and sex were recorded. Unknown sex is excluded, matching
-the website. Undated or ambiguous entries remain visible when sex is recorded
-but cannot be edited on the phone until their birth identity is reviewed.
-A legacy dam birth with a confirmed year can be edited directly without
-creating a new animal.
+On the website, Import previous calving years recognizes an optional
+Historical Identity field:
+  Match = use the normal animal ID, with cow-year conflict checks.
+  Separate = the original ear tag belongs to a separate historical animal.
+  Confirmed match = use only after verifying that a differing cow-year
+  entry is a correction for the same physical cow.
+Separate requires an explicit Owner, confirmed Tag Color, original ID,
+selected historical year, and Historical Only. It does not update, move,
+delete or replace an active animal. For Dustin, W and B tags are accepted
+alongside Y in this historical workflow. The old animal is stored using a
+reserved deterministic internal HIST-year-color-ID, with its actual ear tag
+in its annual snapshot. An existing snapshot for the same ordinary tag and
+same year is held for review instead of double counted. Repeated imports
+reuse the same internal key. A separate identity is season-specific; records
+for different seasons are not automatically merged.
 
-Open an entry to see birth details and, if a separate calf exists, treatment
-history. Active calves have a Record Treatment shortcut. The original
-Record Treatment list also has a birth-year dropdown.
+On the phone, Find cattle > Herd status > Historical Only or All records
+displays the original ear tag/color plus archive year. Open a record to see
+Annual history, including due dates and open/bred changes. Current active
+row keys and sync operations are unchanged. The archive is read-only on the
+phone; import on the website. This version does not reassign active tags,
+change existing sale status, or automatically move sold animals out of their
+existing storage IDs to make a new active tag available. No new active
+white/blue Dustin animals are created by the historical imports. Those
+additional live-roster workflows must be reviewed separately before use.
 
-Save weaning weight, actual weaning date, and calf outcome offline. The
-saved change updates the existing calf_crop_records entry for its exact
-birth/season on sync. Zero weight means not weighed. Marking Sold here
-records the crop outcome only. To sell an individually registered animal
-and record private sale information, use Record Sale. No mother is sold
-by changing a calf crop outcome. Only its owner/admin can change Sold.
-Keep as replacement heifer marks a candidate for the next year; promotion
-into the breeding herd remains in the website's Replacement Heifers screen.
-
-No new Streamlit file is needed: the existing Yearly Calf Crop report uses
-these same saved fields. Local tests checked old and new year edits, twins,
-pending births/treatments, sales privacy and report parity on sample data.
-The SQL migration and online sync still need verification in the live project.
+Local checks covered separate white/blue/yellow identities, existing history,
+reimport without duplicates, active count, exact offline sync targets,
+history crop display, and the previous 768-record import. Live installation
+and sync must still be verified.
