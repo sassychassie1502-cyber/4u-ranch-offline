@@ -34,6 +34,13 @@ function project(base,queue){
   if(op.type==="edit")map.set(k,mark(row,op.fields));
   if(op.type==="sale")map.set(k,mark(row,{herd_status:"Sold",sale_date:op.date,sale_price:op.price,sale_buyer:op.buyer,sale_notes:op.notes}));
   if(op.type==="death")map.set(k,mark(row,{herd_status:"Deceased",death_date:op.date,death_reason:op.reason,death_notes:op.notes}));
+  if(op.type==="calf_treatment"){
+   let history=row.record.health_events;
+   if(typeof history==="string"){try{history=JSON.parse(history)}catch{history=[]}}
+   history=Array.isArray(history)?clone(history):[];
+   for(const [i,product] of (op.products||[]).entries())history.push({health_date:op.date,health_kind:"Treatment",product,reason:op.reason,dose:"",withdrawal_date:"",followup_date:"",notes:op.notes,event_id:op.op_id+"-"+i});
+   map.set(k,mark(row,{health_events:history}));
+  }
   if(op.type==="pasture_move"){
    let history=row.record.pasture_movements;
    if(typeof history==="string"){try{history=JSON.parse(history)}catch{history=[]}}
