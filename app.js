@@ -12,7 +12,7 @@ function setConnection(){const ready=$("offline_ready");if(ready)ready.textConte
 function canSell(owner){return R.maySeeSales(owner,state?.username,state?.saleAdmin===true)}
 function rows(){return R.privateSalesRows(R.project(state?.rows||[],state?.queue||[]),state?.username,state?.saleAdmin===true)}
 function rowByKey(k){return rows().find(r=>R.rowKey(r)===k)}
-function navigate(view,sel=null){route=view;selection=sel;render();window.scrollTo(0,0)}
+function navigate(view,sel=null){if(route==="notebook"&&busy){toast("Wait for the notebook operation to finish.");return}route=view;selection=sel;render();window.scrollTo(0,0)}
 function options(values,value,blank="Not entered"){const v=text(value);let arr=[...values];if(v&&!arr.includes(v))arr.push(v);return arr.map(x=>'<option value="'+attr(x)+'"'+(x===v?" selected":"")+'>'+esc(x||blank)+'</option>').join("")}
 function select(name,label,values,value="",extra=""){return '<div><label for="'+attr(name)+'">'+esc(label)+'</label><select id="'+attr(name)+'" name="'+attr(name)+'" '+extra+'>'+options(values,value)+'</select></div>'}
 function input(name,label,value="",extra=""){return '<div><label for="'+attr(name)+'">'+esc(label)+'</label><input id="'+attr(name)+'" name="'+attr(name)+'" value="'+attr(value)+'" '+extra+'></div>'}
@@ -32,7 +32,7 @@ function renderAuth(){
  root.innerHTML='<section class="panel auth"><div class="eyebrow">Private ranch access</div><h1>Sign in</h1><p>First sign in with internet access to download your cattle. After that, the same email and password unlock the encrypted records on this device offline.</p><form class="stack" data-form="login">'+input("email","Email address","","type=email required autocomplete=username")+input("password","Password","","type=password required autocomplete=current-password")+'<button class="full" type="submit">Sign in / unlock</button></form><p class="small">Use your offline ranch account. Your existing website login is unchanged.</p><div id="auth_error"></div></section>'
 }
 function navDraw(){nav.hidden=false;nav.className="bottomnav";nav.innerHTML=[["home","⌂","Home"],["lookup","⌕","Cattle"],["birthlist","+","Calving"],["bulls","♉","Bulls"],["queue","↻","Sync "+state.queue.length]].map(([v,i,t])=>'<button data-action="go" data-view="'+v+'" class="'+(route===v?"active":"")+'"><span class="navicon" aria-hidden="true">'+i+'</span>'+esc(t)+'</button>').join("")}
-function home(){let all=rows(),active=all.filter(r=>R.status(r)==="Active");return '<section class="panel welcome"><div class="eyebrow">4U Ranch · Field records</div><h1>Welcome, '+esc(cap(state.username))+'</h1><div class="grid metrics"><div class="metric"><strong>'+active.length+'</strong>Active cattle</div><div class="metric"><strong>'+active.filter(r=>r.record.breeding_status==="Bred").length+'</strong>Bred</div><div class="metric"><strong>'+active.filter(r=>r.record.animal_type==="Bull").length+'</strong>Active bulls</div><div class="metric"><strong id="pending_status">'+state.queue.length+' pending</strong>Uploads</div></div><p id="sync_status" class="small"></p>'+button("sync","Sync now","full secondary")+'</section><div class="actions">'+goButton("lookup","Find / edit cattle","Search tags and pasture")+goButton("move_group","Move pasture","Move one or more cattle")+goButton("birthlist","Quick calving","One or more calves")+goButton("create","Add animal","Cow, heifer or calf")+goButton("bulls","Bulls","Purchase and turnout records")+goButton("sale_list","Sell","Keep sale history")+goButton("death_list","Death loss","Retain inactive records")+'</div><section class="panel"><h3>Account and device</h3><p class="small" id="offline_ready"></p><p class="small">Entries are saved to this phone first. Keep the app open when internet returns to sync. Do not clear browser storage while entries are pending.</p><div class="row">'+button("lock","Lock app","secondary")+'<a class="button secondary" href="https://4u-ranch-cattle-records-jzgupapujcqpduef6bdlsn.streamlit.app/" target="_blank" rel="noopener">Full website</a></div></section>'}
+function home(){let all=rows(),active=all.filter(r=>R.status(r)==="Active");return '<section class="panel welcome"><div class="eyebrow">4U Ranch · Field records</div><h1>Welcome, '+esc(cap(state.username))+'</h1><div class="grid metrics"><div class="metric"><strong>'+active.length+'</strong>Active cattle</div><div class="metric"><strong>'+active.filter(r=>r.record.breeding_status==="Bred").length+'</strong>Bred</div><div class="metric"><strong>'+active.filter(r=>r.record.animal_type==="Bull").length+'</strong>Active bulls</div><div class="metric"><strong id="pending_status">'+state.queue.length+' pending</strong>Uploads</div></div><p id="sync_status" class="small"></p>'+button("sync","Sync now","full secondary")+'</section><div class="actions">'+goButton("lookup","Find / edit cattle","Search tags and pasture")+goButton("move_group","Move pasture","Move one or more cattle")+goButton("notebook","Scan notebook","Photo or typed cattle list")+goButton("pasture_report","Pasture cattle report","See tags and head counts")+goButton("birthlist","Quick calving","One or more calves")+goButton("create","Add animal","Cow, heifer or calf")+goButton("bulls","Bulls","Purchase and turnout records")+goButton("sale_list","Sell","Keep sale history")+goButton("death_list","Death loss","Retain inactive records")+'</div><section class="panel"><h3>Account and device</h3><p class="small" id="offline_ready"></p><p class="small">Entries are saved to this phone first. Keep the app open when internet returns to sync. Do not clear browser storage while entries are pending.</p><div class="row">'+button("lock","Lock app","secondary")+'<a class="button secondary" href="https://4u-ranch-cattle-records-jzgupapujcqpduef6bdlsn.streamlit.app/" target="_blank" rel="noopener">Full website</a></div></section>'}
 function listPage(mode){
  const titles={lookup:"Find cattle",birthlist:"Choose dam",bulls:"Bull records",sale_list:"Choose animal to sell",death_list:"Choose death loss"};
  let special=mode!=="lookup",searchMode=mode==="birthlist"?"birth":mode==="sale_list"?"sale":mode==="death_list"?"death":"detail";
@@ -89,12 +89,87 @@ async function queueMoves(targets,date,pasture,notes){
  }
  const next=R.clone(state);next.queue.push(...ops);await saveState(next);toast("Saved "+ops.length+" movement(s) to this phone.");navigate("home");void sync();
 }
+function notebookPage(){
+ const draft=state.notebook||{photos:[],text:"",scope:"Mixed owners"};
+ return back("home")+'<section class="panel"><h2>Scan notebook</h2><p>Take or choose notebook photos. They remain encrypted in this phone until you choose to read them online. Review each tag before saving pasture movements.</p><form class="stack" data-form="notebook_draft"><label>Take or choose notebook photos (up to 5)<input type="file" id="notebook_photos" accept="image/*" multiple></label><p class="small">Choose Camera or Photo Library when offered. JPG, PNG and WebP photos work best.</p>'+
+ (draft.photos||[]).map((p,i)=>'<div class="queueitem"><img alt="Saved notebook photo '+(i+1)+'" src="'+attr(p)+'" style="width:100%;max-height:260px;object-fit:contain"><p>Page '+(i+1)+'</p></div>').join("")+
+ select("notebook_scope","Owner / tag color",["Mixed owners",...R.OWNERS],draft.scope||"Mixed owners")+area("notebook_text","Tag list — one per line",draft.text||"")+
+ '<p class="small">Mixed owners: use G | 107 or DUSTIN | 48. Single owner: enter the exact tag, for example 107 or MAE 2. Correct question marks.</p><button type="submit">Save notebook draft on phone</button></form>'+
+ button("notebook_scan","Read saved photos online","secondary full")+button("notebook_review","Review cattle matches","full")+button("notebook_clear","Clear saved notebook…","secondary full")+
+ '<p class="small">Online photo recognition sends saved photos to the OpenAI API and can incur usage charges. Without that setup, type or paste the IDs and review them instead. This does not automatically move cattle.</p></section>';
+}
+async function photoData(file){
+ if(!/^image\/(jpeg|png|webp)$/i.test(file.type))throw Error("Use JPEG, PNG or WebP. If necessary, take a screenshot of a HEIC picture.");
+ if(file.size>10_000_000)throw Error("Photo exceeds 10 MB. Reduce its size first.");
+ const url=URL.createObjectURL(file);
+ try{
+  const image=await new Promise((resolve,reject)=>{const im=new Image();im.onload=()=>resolve(im);im.onerror=()=>reject(Error("Could not open photo."));im.src=url});
+  const factor=Math.min(1,2000/Math.max(image.width,image.height)),c=document.createElement("canvas");c.width=Math.max(1,Math.round(image.width*factor));c.height=Math.max(1,Math.round(image.height*factor));const cx=c.getContext("2d");cx.fillStyle="white";cx.fillRect(0,0,c.width,c.height);cx.drawImage(image,0,0,c.width,c.height);
+  const data=c.toDataURL("image/jpeg",0.86);if(data.length>2400000)throw Error("Photo too large after compression. Crop it to the notebook page.");return data;
+ }finally{URL.revokeObjectURL(url)}
+}
+async function saveNotebook(){
+ if(busy||writing)throw Error("Wait for the current sync or save.");
+ busy=true;
+ try{
+  const old=state.notebook||{photos:[],text:"",scope:"Mixed owners"};
+  const uploads=Array.from($("notebook_photos")?.files||[]);
+  if((old.photos||[]).length+uploads.length>5)throw Error("Save at most 5 photos per draft; clear this draft when finished.");
+  const scope=$("notebook_scope")?.value||old.scope,textValue=$("notebook_text")?.value||"";
+  const photos=[...(old.photos||[])];for(const f of uploads)photos.push(await photoData(f));
+  if(photos.reduce((n,p)=>n+p.length,0)>8000000)throw Error("Notebook photos are too large together; use fewer pages.");
+  await saveState({...state,notebook:{photos,scope,text:textValue}});
+ }finally{busy=false}
+}
+async function scanNotebook(){
+ await saveNotebook();const draft=state.notebook;render();
+ if(!draft.photos.length)throw Error("Save at least one photo first.");
+ if(!navigator.onLine)throw Error("Photos are saved. Reconnect to internet to read them.");
+ if(!confirm("Send "+draft.photos.length+" saved notebook photo(s) for online recognition? API charges may apply."))return;
+ if(busy||writing)throw Error("Wait for sync.");
+ busy=true;
+ try{
+  if(!state.session||Date.now()/1000>state.session.expires-90){if(!state.session?.refresh)throw Error("Reconnect in Sync first.");const session=await api.refresh(state.session.refresh);if(session.uid!==state.uid)throw Error("Sign in again with original account.");await saveState({...state,session})}
+  let recognized=[];
+  for(const photo of draft.photos){const answer=await api.scanNotebook(state.session.token,photo);if(!answer||typeof answer.text!=="string"||!answer.text.trim())throw Error("No readable tags returned. Draft remains saved.");recognized.push(answer.text.trim())}
+  await saveState({...state,notebook:{...draft,text:[draft.text,...recognized].filter(Boolean).join("\n")}});
+  toast("Read photos. Correct every line before moving cattle.");render();
+ }finally{busy=false}
+}
+function notebookReviewPage(){
+ const draft=state.notebook||{},m=R.notebookMatch(rows(),draft.text,draft.scope||"Mixed owners");
+ let result=m.review.map(r=>'<div class="queueitem"><strong>'+esc(r.line)+'</strong> · '+esc(r.result)+'<p class="small">'+esc([r.owner,r.id,r.pasture].filter(Boolean).join(" · "))+'</p></div>').join("");
+ return back("notebook")+'<section class="panel"><h2>Review notebook cattle</h2><p>'+m.found.length+' distinct active cattle match. '+m.unresolved+' unresolved entries.</p>'+result+
+ (m.unresolved||!m.found.length?'<p class="notice error">Correct or remove unresolved lines before saving.</p>': '<form class="stack" data-form="notebook_move">'+m.found.map(r=>'<input type="hidden" name="move_target" value="'+attr(JSON.stringify(R.target(r)))+'">').join("")+input("date","Movement date",R.today(),'type=date required max="'+R.today()+'"')+pasture("pasture","Destination pasture")+area("notes","Notes","Notebook list")+pastureList()+'<label><input type="checkbox" name="confirm" required style="display:inline;width:auto;min-height:0"> I compared each number with the notebook and confirm these cattle moved to this pasture.</label><button type="submit">Save '+m.found.length+' reviewed movements</button></form>')+'</section>';
+}
+function pastureReportPage(){
+ const places=[...new Set(rows().filter(r=>R.status(r)==="Active").map(r=>r.record.pasture||"(Not assigned)"))].sort();
+ return back("home")+'<section class="panel"><h2>Pasture cattle report</h2><p class="small">Based on the last downloaded records and pending moves on this device. Sold and other inactive cattle are excluded. Sync for the latest list.</p>'+
+ select("report_pasture","Pasture",["All pastures",...places],"All pastures")+select("report_owner","Owner",["All owners",...R.OWNERS],"All owners")+
+ '<h3 id="pasture_report_count"></h3>'+button("pasture_report_csv","Download CSV","secondary full")+'<div id="pasture_report_items"></div></section>';
+}
+function pastureReportView(){
+ if(!$("pasture_report_count"))return;const list=R.pastureReport(rows(),$("report_pasture").value,$("report_owner").value);
+ $("pasture_report_count").textContent=list.length+" active head";
+ const groups=new Map();for(const r of list){const k=(r.record.pasture||"(Not assigned)")+" · "+r.owner;const g=groups.get(k)||[];g.push(r);groups.set(k,g)}
+ $("pasture_report_items").innerHTML=[...groups].map(([k,g])=>'<h3>'+esc(k)+' · '+g.length+' head</h3>'+g.map(r=>'<div class="queueitem"><strong>'+esc(R.tag(r)+" "+r.animal_id)+'</strong> · '+esc(r.record.animal_type||"")+(r.pending?' <small>(pending sync)</small>':'')+'</div>').join("")).join("")||"<p>No matching cattle.</p>";
+}
+function pastureCsv(){
+ const list=R.pastureReport(rows(),$("report_pasture").value,$("report_owner").value);
+ const quote=v=>'"'+text(v).replace(/^[=+\-@\t\r]/,"'$&").replace(/"/g,'""')+'"';
+ const csv=[["Pasture","Owner","Tag color","Animal ID","Animal type","Cow year","Pending sync"],...list.map(r=>[r.record.pasture||"(Not assigned)",r.owner,R.tag(r),r.animal_id,r.record.animal_type,r.record.cow_year,r.pending?"Yes":"No"])].map(row=>row.map(quote).join(",")).join("\r\n");
+ const blob=new Blob(["\ufeff"+csv],{type:"text/csv;charset=utf-8"}),url=URL.createObjectURL(blob),a=document.createElement("a");a.href=url;a.download="4U_Ranch_Pasture_Cattle_"+R.today()+".csv";a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);
+}
+
 function queuePage(){let b=state.blocked;return '<section class="panel"><h2>Sync & pending uploads</h2><div class="grid"><div class="metric"><strong>'+state.queue.length+'</strong>Pending entries</div><div class="metric"><strong>'+ (state.lastSync?"✓":"—")+'</strong>Last successful sync</div></div><p id="sync_status"></p><div class="row">'+button("sync","Sync now","full")+'</div>'+(b?'<div class="notice error"><strong>Needs review</strong><p>'+esc(b.message)+'</p><p class="small">No conflicting update was applied. Review the live website and the saved entry below. Export the queue before discarding anything.</p>'+button("discard","Discard rejected entry…","danger")+'</div>':"")+ (true?'<details open><summary>Sign in again to reconnect</summary><form data-form="reauth" class="stack"><p class="small">'+esc(vault.email)+'</p>'+input("password","Account password","","type=password required autocomplete=current-password")+'<button type="submit">Reconnect</button></form></details>':"")+'</section><section class="panel"><h3>On this device</h3>'+(state.queue.length?state.queue.map((op,i)=>'<details class="queueitem"><summary>'+esc((i+1)+". "+typeNames[op.type]+" · "+op.target.owner+" "+op.target.animal_id)+'</summary><pre>'+esc(JSON.stringify(op,null,2))+'</pre></details>').join("")+'<p class="small">Export only when troubleshooting. The file includes private cattle changes; keep it secure.</p>'+button("export","Export pending changes","secondary full"):'<p class="notice good">Nothing waiting to upload.</p>')+'</section>'}
 function render(){if(!state){renderAuth();setConnection();return}navDraw();let r=selection?rowByKey(selection):null;
  if(route==="home")root.innerHTML=home();
  else if(["lookup","birthlist","bulls","sale_list","death_list"].includes(route)){root.innerHTML=listPage(route);filterList()}
  else if(route==="create")root.innerHTML=editPage(null);
  else if(route==="move_group"){root.innerHTML=moveGroupPage();filterMoves()}
+ else if(route==="notebook")root.innerHTML=notebookPage();
+ else if(route==="notebook_review")root.innerHTML=notebookReviewPage();
+ else if(route==="pasture_report"){root.innerHTML=pastureReportPage();pastureReportView()}
  else if(route==="queue")root.innerHTML=queuePage();
  else if(!r){root.innerHTML='<section class="panel"><p>Animal not found in downloaded records.</p>'+button("go","Find cattle","secondary",'data-view="lookup"')+'</section>'}
  else if(route==="detail")root.innerHTML=detail(r);
@@ -115,7 +190,7 @@ async function saveState(next){
  writing=true;const expected=vault.rev;
  try{const env=await R.encrypt(next,vault.key,vault.email,vault.salt,expected+1);await R.writeVault(env,expected);vault.rev=expected+1;state=next}finally{writing=false}
 }
-function isForm(){return ["edit","create","birth","sale","death","turnout","move","move_group"].includes(route)}
+function isForm(){return ["edit","create","birth","sale","death","turnout","move","move_group","notebook","notebook_review","pasture_report"].includes(route)}
 async function sync(force=false){
  if(!state||busy||writing)return;
  if(!navigator.onLine&&!force){connection="offline";setConnection();return}
@@ -144,7 +219,7 @@ async function sync(force=false){
   await saveState({...state,username:result.username,saleAdmin:result.saleAdmin===true,rows:result.rows,lastSync:new Date().toISOString(),blocked:null});
   connection="online";
  }catch(e){syncError=e.message||"Sync did not finish. Entries remain pending.";if(e.status===0||!navigator.onLine)connection="offline";if(e.status===401||e.status===403)syncError="Sign in again or ask the administrator to enable your account. Changes remain pending.";toast(syncError)}
- finally{busy=false;if(state&&!isForm()){if(["lookup","birthlist","bulls","sale_list","death_list"].includes(route)){filterList();navDraw()}else render()}setConnection()}
+ finally{busy=false;if(state&&route==="pasture_report"){pastureReportView();navDraw()}if(state&&!isForm()){if(["lookup","birthlist","bulls","sale_list","death_list"].includes(route)){filterList();navDraw()}else render()}setConnection()}
 }
 async function unlock(email,password){
  if(!crypto.subtle||!window.indexedDB)throw Error("Use Safari or Chrome over HTTPS. Encrypted device storage is required.");
@@ -181,6 +256,8 @@ async function handleForm(form){const d=fdata(form),kind=form.dataset.form;
  try{const session=await api.login(vault.email,d.password);if(session.uid!==state.uid)throw Error("This is not the original account.");const n={...state,session};const key=await R.derive(d.password,vault.salt);const expected=vault.rev;const env=await R.encrypt(n,key,vault.email,vault.salt,expected+1);await R.writeVault(env,expected);vault.key=key;vault.rev=expected+1;state=n;toast("Reconnected.");render()}finally{busy=false}
  void sync(true);return
  }
+ if(kind==="notebook_draft"){await saveNotebook();toast("Notebook photos and list saved on this phone.");render();return}
+ if(kind==="notebook_move"){if(!d.confirm)throw Error("Confirm the reviewed list.");await queueMoves(new FormData(form).getAll("move_target").map(v=>JSON.parse(v)),d.date,text(d.pasture).trim(),text(d.notes).trim());return}
  if(kind==="move_group"){let targets=new FormData(form).getAll("move_target").map(v=>JSON.parse(v));if(!d.confirm)throw Error("Confirm movement.");await queueMoves(targets,d.date,text(d.pasture).trim(),text(d.notes).trim());return}
  let target=form.dataset.target?JSON.parse(form.dataset.target):null,r=target?rowByKey(R.rowKey(target)):null;
  if(kind==="create"){let id=cleanId(d.animal_id);assertNew(d.owner,id,new Set());if(d.tag_color&&R.TAGS[d.owner]&&d.tag_color!==R.TAGS[d.owner])throw Error(d.owner+" uses tag color "+R.TAGS[d.owner]+". Choose automatic or that color.");await queue({type:kind,target:{owner:d.owner,animal_id:id},tag_color:d.tag_color||R.TAGS[d.owner]||"",fields:cleanFields(d)});return}
@@ -199,10 +276,20 @@ async function handleForm(form){const d=fdata(form),kind=form.dataset.form;
 }
 root.addEventListener("submit",async e=>{let form=e.target;if(!form.dataset.form)return;e.preventDefault();let btn=form.querySelector("button[type=submit]");if(btn?.disabled)return;if(btn)btn.disabled=true;try{await handleForm(form)}catch(err){if($("auth_error"))$("auth_error").innerHTML='<p class="notice error">'+authError(err)+'</p>';toast(err.message||"Could not save.");if(btn)btn.disabled=false}});
 document.addEventListener("input",e=>{if(["search","filter_owner","filter_status"].includes(e.target.id))filterList();if(e.target.id==="move_search")filterMoves()});
-document.addEventListener("change",e=>{if(["filter_owner","filter_status"].includes(e.target.id))filterList();if(["move_owner","move_from"].includes(e.target.id))filterMoves()});
+document.addEventListener("change",e=>{if(["filter_owner","filter_status"].includes(e.target.id))filterList();if(["move_owner","move_from"].includes(e.target.id))filterMoves();if(["report_pasture","report_owner"].includes(e.target.id))pastureReportView()});
 document.addEventListener("click",async e=>{
  const b=e.target.closest("[data-action]");if(!b)return;const a=b.dataset.action;
  if(a==="go"){let v=b.dataset.view;if(["detail","edit","birth","sale","death","turnout","move"].includes(v))navigate(v,selection);else navigate(v);return}
+ if(["notebook_scan","notebook_review","notebook_clear","pasture_report_csv"].includes(a)){
+  if(b.disabled)return;b.disabled=true;
+  try{
+   if(a==="notebook_scan")await scanNotebook();
+   if(a==="notebook_review"){await saveNotebook();R.notebookMatch(rows(),state.notebook.text,state.notebook.scope);navigate("notebook_review")}
+   if(a==="notebook_clear"&&confirm("Clear notebook photos and unsaved tag text? Saved cattle movements will not be removed.")){if(busy||writing)throw Error("Wait for sync.");await saveState({...state,notebook:{photos:[],text:"",scope:"Mixed owners"}});render()}
+   if(a==="pasture_report_csv")pastureCsv();
+  }catch(err){toast(err.message||"Notebook action not completed. Draft retained.");if(a==="notebook_scan"&&route==="notebook")render()}
+  finally{b.disabled=false}return;
+ }
  if(a==="move_all"){for(const c of root.querySelectorAll('input[name="move_target"]'))c.checked=true;return}
  if(a==="animal"){lastRoute=route;const mode=b.dataset.mode;navigate(mode,b.dataset.key);return}
  if(a==="newbull"){navigate("create","newbull");return}

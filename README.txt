@@ -1,28 +1,41 @@
-4U RANCH — OFFLINE PASTURE MANAGEMENT UPDATE
+4U RANCH — NOTEBOOK AND PASTURE REPORT PHONE UPDATE
 
-Before updating, sync all pending operations on the phone. Do not clear the
-browser storage or uninstall the home-screen app while there are pending uploads.
+1. FIRST sync pending cattle changes. Do not clear browser data or uninstall the
+   app while changes or notebook drafts are saved.
+2. Extract this ZIP. In the existing phone GitHub Pages repository, replace only
+   app.js, core.js and sw.js in their CURRENT directory with the corresponding
+   three files from website/. Keep config.js, index.html, styles and icons.
+3. Commit changes, wait for Pages, connect the phone to Wi-Fi, sync, close all app
+   windows/tabs and reopen.
+4. Home > Pasture cattle report: choose a pasture / owner, see grouped counts
+   and individual tags, or download CSV. The report uses downloaded records
+   plus local pending movements, marked as such. Sync for latest data.
+5. Home > Scan notebook: choose one owner or Mixed owners, choose up to five
+   photos, and tap Save notebook draft on phone. Photos stay in encrypted
+   device storage. When online, use Read saved photos online (optional service
+   setup below). Alternatively type or paste a list of tags, one per line.
+   For mixed owners use G | 107 or DUSTIN | 48. Review the exact matches.
+   Correct any unreadable, missing, inactive or ambiguous rows. Then confirm
+   movement date and destination; Save reviewed movements queues only exact
+   distinct active matches. Existing move version checks still apply. Drafts
+   stay on the phone until you explicitly clear them.
 
-1. In the existing Supabase project, run 4U_Ranch_Management_Setup.sql.
-   This adds the pasture movement RPC, edit history, backup and duplicate
-   replacement protection. It must follow the earlier offline/private-sales setup.
-2. Extract this ZIP. In the existing GitHub Pages phone app repository,
-   replace only the three corresponding files with website/app.js, website/core.js
-   and website/sw.js. Keep these files at their existing location (do not add a
-   new website subfolder unless that was their existing location).
-   Do not change config.js, index.html, style.css, icons, or login credentials.
-3. Commit the changes. Wait for GitHub Pages deployment; connect the phone to
-   internet, open the installed app, sync, close all its tabs/windows, and reopen.
-   If the old interface is still showing, wait and reopen/reload on the web.
-   Do NOT clear browser data or reinstall while entries are pending.
-4. On Home, tap Move pasture. Filter by owner, current pasture or tag. Check
-   cattle (up to 250 per batch), enter the date and destination, and confirm.
-   The selected moves are saved in the encrypted device storage together.
-   Individual moves submit separately to the central database when connected.
-   Keep the app open to allow sync; if a conflict is reported, review in the
-   full website before discarding any changes. Export the pending queue first.
-   The individual cattle details also include a Move pasture action.
+OPTIONAL automatic online photo reading:
+- Run 4U_Ranch_Notebook_Setup.sql in the existing Supabase SQL Editor.
+- Create a Supabase Edge Function named ranch-notebook-scan, paste the content
+  of 4U_Ranch_Notebook_Edge_Function.ts into its index.ts, and deploy. Keep
+  user JWT verification enabled. The function checks enabled ranch
+  membership through the SQL RPC, and allows up to 30 photo requests per
+  user per Central-time day. It never writes cattle records.
+- Add OPENAI_API_KEY in Supabase Edge Function secrets. Use an API key from
+  the OpenAI developer platform with available API credits/billing. NEVER
+  put it in GitHub, config.js, phone storage or chat. Add the same key to
+  Streamlit Secrets as OPENAI_API_KEY if you also want website scanning.
+  Photo recognition is billed separately from ChatGPT. Only chosen notebook
+  photos are sent to the OpenAI vision API when you tap the online button.
+  If the online service is unavailable, enter or paste tags manually. The
+  picture draft is preserved offline until you decide to process it online.
+- Website/phone pasture reports and manual tag matching require no AI API key.
 
-Private sale rules are unchanged. This phone patch adds offline pasture
-movement; all other new management tools are on the full website's
-Ranch Management screen and require an internet connection.
+The model can misread even clear handwriting; always compare to the paper.
+The live Supabase function and photo API need testing after deployment.

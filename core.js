@@ -78,11 +78,39 @@ function dependentIds(queue,rootId){
  const ids=new Set([rootId]);let changed=true;
  while(changed){changed=false;for(const op of queue){if(typeof op.target.version==="string"&&op.target.version.startsWith("@")&&ids.has(op.target.version.slice(1))&&!ids.has(op.op_id)){ids.add(op.op_id);changed=true}}}return ids;
 }
+const NOTEBOOK_COLORS={G:"DARRICK",GREEN:"DARRICK",W:"DUANE",WHITE:"DUANE",Y:"DUSTIN",YELLOW:"DUSTIN",O:"DEVIN",ORANGE:"DEVIN",R:"DARRON",RED:"DARRON",B:"ROSELYNN",BLUE:"ROSELYNN",TEAL:"KATHRYNN",P:"EVELYNN",PURPLE:"EVELYNN"};
+const notebookOwner=v=>NOTEBOOK_COLORS[String(v).trim().toUpperCase()]||String(v).trim().toUpperCase();
+function notebookMatch(rows,raw,scope){
+ const lines=String(raw||"").split(/\r?\n/).map(v=>v.trim()).filter(Boolean);
+ if(lines.length>250)throw Error("Use no more than 250 notebook lines.");
+ const found=[],review=[],seen=new Set();
+ for(const line of lines){
+  const parts=line.split("|"),owner=parts.length===2?notebookOwner(parts[0]):scope==="Mixed owners"?"":notebookOwner(scope);
+  const id=parts.at(-1).trim().toUpperCase();let result="",matches=[];
+  if(parts.length>2||!id||line.includes("?"))result="Unreadable / invalid";
+  else if(!owner)result="Add owner or color";
+  else if(scope!=="Mixed owners"&&owner!==notebookOwner(scope))result="Owner does not match selected herd";
+  else{
+   matches=rows.filter(r=>key(r.owner,r.animal_id)===key(owner,id));
+   if(matches.length>1)result="Ambiguous database match";
+   else if(!matches.length)result="Tag not found";
+   else if(status(matches[0])!=="Active")result="Not active";
+   else if(seen.has(rowKey(matches[0])))result="Duplicate line";
+   else{result="Matched";seen.add(rowKey(matches[0]));found.push(matches[0])}
+  }
+  review.push({line,owner,id,pasture:matches.length===1?matches[0].record.pasture||"": "",result});
+ }
+ return {found,review,unresolved:review.filter(r=>!["Matched","Duplicate line"].includes(r.result)).length};
+}
+function pastureReport(rows,pasture,owner){
+ return rows.filter(r=>status(r)==="Active"&&(pasture==="All pastures"||(r.record.pasture||"(Not assigned)")===pasture)&&(owner==="All owners"||r.owner===owner)).sort((a,b)=>(a.record.pasture||"").localeCompare(b.record.pasture||"")||sort(a,b));
+}
+
 class ApiError extends Error{constructor(message,status,code){super(message);this.status=status;this.code=code}}
 class Api{
  constructor(url,key){this.url=url.replace(/\/$/,"");this.key=key;if(!safeKey(key))throw Error("Use only the Supabase publishable or legacy anon key.")}
- async request(path,body,token){
-  const ac=new AbortController(),timer=setTimeout(()=>ac.abort(),22000);
+ async request(path,body,token,timeout=22000){
+  const ac=new AbortController(),timer=setTimeout(()=>ac.abort(),timeout);
   try{let r=await fetch(this.url+path,{method:"POST",headers:{"apikey":this.key,"Content-Type":"application/json",...(token?{"Authorization":"Bearer "+token}:{})},body:JSON.stringify(body),signal:ac.signal,cache:"no-store"});let data;try{data=await r.json()}catch{throw new ApiError("Server did not return a readable response.",r.status)}
    if(!r.ok)throw new ApiError(data.message||data.error_description||data.msg||"Server request failed.",r.status,data.code);return data;
   }catch(e){if(e instanceof ApiError)throw e;throw new ApiError("No reliable connection to the ranch database. Saved changes remain on this device.",0)}
@@ -93,6 +121,7 @@ class Api{
  session(data){if(!data.access_token||!data.refresh_token||!data.user?.id)throw Error("Sign-in was not confirmed.");return {token:data.access_token,refresh:data.refresh_token,expires:Number(data.expires_at)||Math.floor(Date.now()/1000)+(Number(data.expires_in)||3600),uid:data.user.id}}
  async list(token){let rows=[],after=0,username="",saleAdmin=null;for(let page=0;page<2000;page++){const x=await this.request("/rest/v1/rpc/ranch_offline_list",{p_after:after,p_limit:500},token);if(!Array.isArray(x.rows)||!x.username)throw Error("Unrecognized cattle response.");username=x.username;saleAdmin=saleAdmin===null?x.sale_admin===true:saleAdmin&&x.sale_admin===true;rows.push(...x.rows.map(normalizeRow));if(x.rows.length<500)return {username,saleAdmin,rows:privateSalesRows(rows,username,saleAdmin)};const last=x.rows.at(-1).id;if(!(last>after))throw Error("Cattle list did not advance.");after=last;}throw Error("Too many pages; download incomplete.")}
 
+ scanNotebook(token,image){return this.request("/functions/v1/ranch-notebook-scan",{image},token,95000)}
  commit(token,op){return this.request("/rest/v1/rpc/ranch_offline_commit",{p_operation:op},token)}
 }
 const b64=u=>{let s="";for(let n=0;n<u.length;n+=8192)s+=String.fromCharCode(...u.subarray(n,n+8192));return btoa(s)};
@@ -106,6 +135,6 @@ async function readVault(email){const db=await database();return new Promise((re
 async function writeVault(env,expected){const db=await database();return new Promise((res,rej)=>{const tx=db.transaction("vaults","readwrite"),store=tx.objectStore("vaults"),req=store.get(env.email);let mismatch=false;
  req.onsuccess=()=>{if((req.result?.rev??0)!==expected){mismatch=true;tx.abort()}else store.put(env)};
  tx.oncomplete=()=>{db.close();res()};tx.onabort=tx.onerror=()=>{db.close();rej(Error(mismatch?"Another open ranch window changed device storage. Close this window and reopen the app.":"Device storage is full or unavailable; change not saved."))}})}
-root.Ranch={OWNERS,TAGS,COLORS,FIELDS,clone,maySeeSales,privateSalesRows,key,rowKey,status,today,validDate,target,tag,sort,safeKey,normalizeRow,project,reconcile,dependentIds,Api,ApiError,b64,unb64,random,derive,encrypt,decrypt,readVault,writeVault};
+root.Ranch={notebookMatch,pastureReport,OWNERS,TAGS,COLORS,FIELDS,clone,maySeeSales,privateSalesRows,key,rowKey,status,today,validDate,target,tag,sort,safeKey,normalizeRow,project,reconcile,dependentIds,Api,ApiError,b64,unb64,random,derive,encrypt,decrypt,readVault,writeVault};
 if(typeof module!=="undefined")module.exports=root.Ranch;
 })(typeof window!=="undefined"?window:globalThis);
