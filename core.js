@@ -34,6 +34,13 @@ function project(base,queue){
   if(op.type==="edit")map.set(k,mark(row,op.fields));
   if(op.type==="sale")map.set(k,mark(row,{herd_status:"Sold",sale_date:op.date,sale_price:op.price,sale_buyer:op.buyer,sale_notes:op.notes}));
   if(op.type==="death")map.set(k,mark(row,{herd_status:"Deceased",death_date:op.date,death_reason:op.reason,death_notes:op.notes}));
+  if(op.type==="pasture_move"){
+   let history=row.record.pasture_movements;
+   if(typeof history==="string"){try{history=JSON.parse(history)}catch{history=[]}}
+   history=Array.isArray(history)?clone(history):[];
+   history.push({movement_date:op.date,from_pasture:row.record.pasture||"",to_pasture:op.pasture,notes:op.notes,event_id:op.op_id.replace(/-/g,"")});
+   map.set(k,mark(row,{pasture:op.pasture,pasture_movements:history}));
+  }
   if(op.type==="bull_turnout"){
    const events=Array.isArray(row.record.bull_turnouts)?clone(row.record.bull_turnouts):[];
    const found=events.find(e=>e.turnout_date===op.date&&String(e.turnout_pasture).toLowerCase()===op.pasture.toLowerCase()&&e.turnout_status==="Planned");
