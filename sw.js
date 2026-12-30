@@ -1,5 +1,5 @@
 // Only the public app shell is cached. Auth tokens, cattle, and queued operations are NEVER cached here.
-const CACHE="4u-ranch-offline-shell-v9-tag-history";
+const CACHE="4u-ranch-offline-shell-v10-pastures";
 const SHELL=["./","./index.html","./style.css","./config.js","./core.js","./app.js","./manifest.webmanifest","./icon-192.png","./icon-512.png"];
 self.addEventListener("install",e=>e.waitUntil(caches.open(CACHE).then(c=>c.addAll(SHELL))));
 self.addEventListener("activate",e=>e.waitUntil(caches.keys().then(keys=>Promise.all(keys.filter(k=>k.startsWith("4u-ranch-offline-shell-")&&k!==CACHE).map(k=>caches.delete(k)))).then(()=>self.clients.claim())));

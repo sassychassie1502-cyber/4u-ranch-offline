@@ -18,7 +18,9 @@ function select(name,label,values,value="",extra=""){return '<div><label for="'+
 function input(name,label,value="",extra=""){return '<div><label for="'+attr(name)+'">'+esc(label)+'</label><input id="'+attr(name)+'" name="'+attr(name)+'" value="'+attr(value)+'" '+extra+'></div>'}
 function area(name,label,value=""){return '<div><label for="'+attr(name)+'">'+esc(label)+'</label><textarea id="'+attr(name)+'" name="'+attr(name)+'" maxlength="4000">'+esc(value)+'</textarea></div>'}
 function pasture(name,label,value=""){return input(name,label,value,'list="pastures" maxlength="200"')}
-function pastureList(){return '<datalist id="pastures">'+[...new Set(rows().map(r=>r.record.pasture).filter(Boolean))].sort().map(x=>'<option value="'+attr(x)+'"></option>').join("")+'</datalist>'}
+const RANCH_PASTURES=["4H","ACROSS THE ROAD","BB","CALVING PASTURE","CC","CHADWICK","CHRISTENSEN","FM","FY","LEINGANG","MOFFIT","RANKINS","SS","WALLYS","WINDMILL"];
+function knownPastures(values){return [...new Set([...RANCH_PASTURES,...values.filter(Boolean)])].sort((a,b)=>a.localeCompare(b));}
+function pastureList(){return '<datalist id="pastures">'+knownPastures(rows().map(r=>r.record.pasture)).map(x=>'<option value="'+attr(x)+'"></option>').join("")+'</datalist>'}
 function button(action,label,cls="",data=""){return '<button type="button" data-action="'+attr(action)+'" class="'+attr(cls)+'" '+data+'>'+esc(label)+'</button>'}
 function back(view){return button("go","‹ Back","secondary back",'data-view="'+attr(view)+'"')}
 function goButton(view,label,description=""){return '<button type="button" class="action" data-action="go" data-view="'+attr(view)+'">'+esc(label)+(description?'<small>'+esc(description)+'</small>':"")+'</button>'}
@@ -187,7 +189,7 @@ function notebookReviewPage(){
  (m.unresolved||!m.found.length?'<p class="notice error">Correct or remove unresolved lines before saving.</p>': '<form class="stack" data-form="notebook_move">'+m.found.map(r=>'<input type="hidden" name="move_target" value="'+attr(JSON.stringify(R.target(r)))+'">').join("")+input("date","Movement date",R.today(),'type=date required max="'+R.today()+'"')+pasture("pasture","Destination pasture")+area("notes","Notes","Notebook list")+pastureList()+'<label><input type="checkbox" name="confirm" required style="display:inline;width:auto;min-height:0"> I compared each number with the notebook and confirm these cattle moved to this pasture.</label><button type="submit">Save '+m.found.length+' reviewed movements</button></form>')+'</section>';
 }
 function pastureReportPage(){
- const places=[...new Set(rows().filter(r=>R.status(r)==="Active").map(r=>r.record.pasture||"(Not assigned)"))].sort();
+ const places=knownPastures(rows().filter(r=>R.status(r)==="Active").map(r=>r.record.pasture||"(Not assigned)"));
  return back("home")+'<section class="panel"><h2>Pasture cattle report</h2><p class="small">Based on the last downloaded records and pending moves on this device. Sold and other inactive cattle are excluded. Sync for the latest list.</p>'+
  select("report_pasture","Pasture",["All pastures",...places],"All pastures")+select("report_owner","Owner",["All owners",...R.OWNERS],"All owners")+
  '<h3 id="pasture_report_count"></h3>'+button("pasture_report_csv","Download CSV","secondary full")+'<div id="pasture_report_items"></div></section>';
