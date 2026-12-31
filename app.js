@@ -25,8 +25,8 @@ function button(action,label,cls="",data=""){return '<button type="button" data-
 function back(view){return button("go","‹ Back","secondary back",'data-view="'+attr(view)+'"')}
 function goButton(view,label,description=""){return '<button type="button" class="action" data-action="go" data-view="'+attr(view)+'">'+esc(label)+(description?'<small>'+esc(description)+'</small>':"")+'</button>'}
 function pill(r){let t=R.tag(r);return '<span class="tag '+attr(t)+'" style="background:'+attr(tagColors[t]||"#64766b")+'">'+esc(t||"—")+'</span>'}
-function summary(r){const info=R.archiveInfo(r);return '<div class="row" style="justify-content:flex-start">'+pill(r)+'<div><h1>'+esc(R.displayId(r))+'</h1><p style="margin:0">'+esc(cap(r.owner))+' · '+esc(info?info.year+" historical record":(r.record.animal_type||"Unknown type"))+'</p></div></div>'}
-function animalButton(r,mode="detail"){const info=R.archiveInfo(r);return '<button type="button" class="animal" data-action="animal" data-mode="'+attr(mode)+'" data-key="'+attr(R.rowKey(r))+'">'+pill(r)+'<span>'+esc(R.displayId(r))+' · '+esc(cap(r.owner))+'<small>'+esc([r.record.pasture,r.record.animal_type,info?info.year+" separate archive":R.status(r),...(mode==="treatment"&&r.record.dam?["Dam: "+r.record.dam]:[])].filter(Boolean).join(" · "))+'</small></span><span class="right">'+(r.pending?"Pending":esc(r.record.breeding_status||""))+' ›</span></button>'}
+function summary(r){const info=R.archiveInfo(r);return '<div class="row" style="justify-content:flex-start">'+pill(r)+'<div><h1>'+esc(R.displayLabel(r))+'</h1><p style="margin:0">'+esc(cap(r.owner))+' · '+esc(info?info.year+" historical record":(r.record.animal_type||"Unknown type"))+'</p></div></div>'}
+function animalButton(r,mode="detail"){const info=R.archiveInfo(r);return '<button type="button" class="animal" data-action="animal" data-mode="'+attr(mode)+'" data-key="'+attr(R.rowKey(r))+'">'+pill(r)+'<span>'+esc(R.displayLabel(r))+' · '+esc(cap(r.owner))+'<small>'+esc([r.record.pasture,r.record.animal_type,info?info.year+" separate archive":R.status(r),...(mode==="treatment"&&r.record.dam?["Dam: "+r.record.dam]:[])].filter(Boolean).join(" · "))+'</small></span><span class="right">'+(r.pending?"Pending":esc(r.record.breeding_status||""))+' ›</span></button>'}
 function authError(e){return esc(e?.message||"Unable to complete the action.")}
 function renderAuth(){
  nav.hidden=true;
@@ -106,9 +106,9 @@ function treatmentPage(r){
  return back(lastRoute==="treatment_list"?"treatment_list":"detail")+'<section class="panel"><h2>Record calf treatment</h2>'+summary(r)+'<form class="stack" data-form="calf_treatment">'+treatmentFields("single",R.today())+'<label><input type="checkbox" name="confirm" required style="display:inline;width:auto;min-height:0"> Confirm these treatments were given to this calf.</label><button type="submit">Save treatment to phone</button></form></section>'+treatmentHistory(r);
 }
 
-function calfCard(i,r){return '<div class="calf-card" data-calf><div class="row"><h3>Calf '+i+'</h3>'+button("remove_calf","Remove","secondary")+'</div><div class="fields">'+select("cowner_"+i,"Owner",R.OWNERS,r.owner,"required")+input("cid_"+i,"Calf tag ID","","required maxlength=80")+input("cdate_"+i,"Birth date",R.today(),'type=date required max="'+R.today()+'"')+select("csex_"+i,"Calf sex",["Heifer","Bull","Unknown"],"Heifer")+select("ccolor_"+i,"Calf color",R.COLORS,"")+select("cease_"+i,"Calving ease",CALVING_EASE_VALUES,"")+pasture("cpasture_"+i,"Pasture",r.record.pasture||"")+area("cnotes_"+i,"Notes")+'</div>'+treatmentFields(String(i))+'</div>'}
+function calfCard(i,r){return '<div class="calf-card" data-calf><div class="row"><h3>Calf '+i+'</h3>'+button("remove_calf","Remove","secondary")+'</div><div class="fields">'+select("cowner_"+i,"Owner",R.OWNERS,r.owner,"required")+input("cid_"+i,"Calf tag ID",r.animal_id,"maxlength=80")+input("cslot_"+i,"Calf number for this dam/year",String(i),"type=number min=1 max=25 step=1 required")+input("cdate_"+i,"Birth date",R.today(),'type=date required max="'+R.today()+'"')+select("csex_"+i,"Calf sex",["Heifer","Bull","Unknown"],"Heifer")+select("ccolor_"+i,"Calf color",R.COLORS,"")+select("cease_"+i,"Calving ease",CALVING_EASE_VALUES,"")+pasture("cpasture_"+i,"Pasture",r.record.pasture||"")+area("cnotes_"+i,"Notes")+'</div>'+treatmentFields(String(i))+'</div>'}
 let calfSeq=0;
-function birthPage(r){calfSeq=1;return back("detail")+'<section class="panel"><h2>Quick calving</h2><p>Dam: '+esc(r.owner+" · "+R.tag(r)+" "+r.animal_id)+'</p><form class="stack" data-form="birth"><div id="calf_cards">'+calfCard(1,r)+'</div>'+pastureList()+button("add_calf","+ Add another calf","secondary full")+'<button type="submit" class="full">Save all calves to phone</button></form><p class="small">All calves in this entry and the dam update sync together. Existing tag IDs will not be overwritten.</p></section>'}
+function birthPage(r){calfSeq=1;return back("detail")+'<section class="panel"><h2>Quick calving</h2><p>Dam: '+esc(r.owner+" · "+R.tag(r)+" "+r.animal_id)+'</p><form class="stack" data-form="birth"><div id="calf_cards">'+calfCard(1,r)+'</div>'+pastureList()+button("add_calf","+ Add another calf","secondary full")+'<button type="submit" class="full">Save all calves to phone</button></form><p class="small">The dam’s number and color are used automatically. Use calf 1 for the first calf, calf 2 only for twins. Enter a different tag only if needed. Each calf has its own record and existing tags are never overwritten.</p></section>'}
 function statusPage(r,kind){const sale=kind==="sale";return back("detail")+'<section class="panel"><h2>'+(sale?"Record sale":"Record death loss")+'</h2>'+summary(r)+'<form class="stack" data-form="'+kind+'">'+input("date",sale?"Sale date":"Death date",R.today(),'type=date required max="'+R.today()+'"')+(sale?input("price","Price per head ($)","","inputmode=decimal maxlength=12")+input("buyer","Buyer / sale barn","","maxlength=200"):input("reason","Cause / reason","","maxlength=200"))+area("notes","Notes")+'<button type="submit" class="full">Save to phone</button></form><p class="small">This records the animal as inactive, keeping its history. Corrections are made in the full website.</p></section>'}
 function turnoutPage(r){return back("detail")+'<section class="panel"><h2>Record bull turnout</h2>'+summary(r)+'<form class="stack" data-form="bull_turnout">'+input("date","Turnout date",R.today(),"type=date required")+pasture("pasture","Turnout pasture",r.record.pasture||"")+select("status","Status",["Planned","Completed"],"Completed")+area("notes","Notes")+'<label><input type="checkbox" name="update_pasture" checked style="display:inline;width:auto;min-height:0"> Update current pasture when completed</label>'+pastureList()+'<button type="submit">Save to phone</button></form></section>'}
 function movePage(r){return back("detail")+'<section class="panel"><h2>Move pasture</h2>'+summary(r)+'<p>Current pasture: '+esc(r.record.pasture||"Not assigned")+'</p><form class="stack" data-form="pasture_move">'+input("date","Movement date",R.today(),'type=date required max="'+R.today()+'"')+pasture("pasture","Destination pasture")+area("notes","Notes")+pastureList()+'<button type="submit">Save movement to phone</button></form><h3>Recorded moves</h3>'+listEvents(r.record.pasture_movements,"movement_date","from_pasture","to_pasture")+'</section>'}
@@ -198,7 +198,7 @@ function pastureReportView(){
  if(!$("pasture_report_count"))return;const list=R.pastureReport(rows(),$("report_pasture").value,$("report_owner").value);
  $("pasture_report_count").textContent=list.length+" active head";
  const groups=new Map();for(const r of list){const k=(r.record.pasture||"(Not assigned)")+" · "+r.owner;const g=groups.get(k)||[];g.push(r);groups.set(k,g)}
- $("pasture_report_items").innerHTML=[...groups].map(([k,g])=>'<h3>'+esc(k)+' · '+g.length+' head</h3>'+g.map(r=>'<div class="queueitem"><strong>'+esc(R.tag(r)+" "+r.animal_id)+'</strong> · '+esc(r.record.animal_type||"")+(r.pending?' <small>(pending sync)</small>':'')+'</div>').join("")).join("")||"<p>No matching cattle.</p>";
+ $("pasture_report_items").innerHTML=[...groups].map(([k,g])=>'<h3>'+esc(k)+' · '+g.length+' head</h3>'+g.map(r=>'<div class="queueitem"><strong>'+esc(R.tag(r)+" "+R.displayLabel(r))+'</strong> · '+esc(r.record.animal_type||"")+(r.pending?' <small>(pending sync)</small>':'')+'</div>').join("")).join("")||"<p>No matching cattle.</p>";
 }
 function pastureCsv(){
  const list=R.pastureReport(rows(),$("report_pasture").value,$("report_owner").value);
@@ -239,7 +239,7 @@ function cropView(){
 function cropDetail(c){
  if(!c)return back("crop")+'<section class="panel"><p>This calf entry changed. Return to the crop list and select it again.</p></section>';
  const ref=c.storage,animal=c.calf,canEdit=c.editable&&ref;
- const details=[["Birth year",c.year],["Mother’s tag",c.dam||"Not linked"],["Owner",c.owner],["Calf ID",animal?animal.animal_id:"Historical dam-only entry"],["Birth date",c.birth_date],["Sex",c.sex],["Color",c.color],["Calving ease",c.ease],["Pasture",c.pasture],["Calf crop outcome",c.disposition],["Weaning weight",c.weight?c.weight+" lb":""],["Weaning date",c.weaning_date],["Replacement candidate year",c.replacement_year],["Individual herd status",animal?R.status(animal):"Not separately registered"]];
+ const details=[["Birth year",c.year],["Mother’s tag",c.dam||"Not linked"],["Owner",c.owner],["Calf ID",animal?R.displayLabel(animal):"Historical dam-only entry"],["Birth date",c.birth_date],["Sex",c.sex],["Color",c.color],["Calving ease",c.ease],["Pasture",c.pasture],["Calf crop outcome",c.disposition],["Weaning weight",c.weight?c.weight+" lb":""],["Weaning date",c.weaning_date],["Replacement candidate year",c.replacement_year],["Individual herd status",animal?R.status(animal):"Not separately registered"]];
  let options=R.CROP_DISPOSITIONS.filter(d=>d!=="Keep as replacement heifer"||c.sex==="Heifer");
  // Other owners can enter weights, but cannot change the sale status.
  const privateOwner=ref&&!canSell(ref.row.owner);
@@ -366,7 +366,7 @@ function cleanFields(values,old=null){
  if(p.bull_purchase_price&&!/^\d{1,9}(\.\d{1,2})?$/.test(p.bull_purchase_price))throw Error("Enter a nonnegative price with up to two decimal places.");
  return p
 }
-function cleanId(v){v=text(v).trim().toUpperCase();if(!v||v.length>80||v.startsWith("HIST-"))throw Error("Enter a valid animal ID; HIST- is reserved for archived cattle.");return v}
+function cleanId(v){v=text(v).trim().toUpperCase();if(!v||v.length>80||v.startsWith("HIST-")||v.startsWith("CALF-"))throw Error("Enter a valid animal ID; HIST- and CALF- are reserved.");return v}
 function assertNew(owner,id,seen){const k=R.key(owner,id);if(seen.has(k)||rows().some(r=>R.rowKey(r)===k))throw Error(owner+" "+id+" already exists or is queued. Choose a unique ID.");seen.add(k)}
 async function handleForm(form){const d=fdata(form),kind=form.dataset.form;
  if(kind==="configure"){let key=text(d.key).trim();if(!R.safeKey(key))throw Error("That is not a publishable or anon key. Do not use a secret key.");localStorage.setItem("4u-public-key",key);api=new R.Api(BASE,key);render();return}
@@ -392,11 +392,18 @@ async function handleForm(form){const d=fdata(form),kind=form.dataset.form;
  }
  if(kind==="edit"){let p=cleanFields(d,r.record);if(!Object.keys(p).length){toast("No changes to save.");return}await queue({type:kind,target,fields:p});return}
  if(kind==="birth"){
-  const calves=[],seen=new Set(),dependentTreatments=[];
+  const calves=[],seen=new Set(),dependentTreatments=[],birthCounts=new Map();
   for(const card of form.querySelectorAll("[data-calf]")){
    const get=prefix=>card.querySelector('[name^="'+prefix+'_"]').value;
-   const owner=get("cowner"),animal_id=cleanId(get("cid")),birth_date=get("cdate");
-   assertNew(owner,animal_id,seen);if(!R.validDate(birth_date)||birth_date>R.today())throw Error("Enter valid birth dates.");
+   const owner=get("cowner"),requested=text(get("cid")).trim().toUpperCase(),birth_date=get("cdate"),slot=Number(get("cslot"));
+   if(!R.validDate(birth_date)||birth_date>R.today())throw Error("Enter valid birth dates.");
+   const auto=!requested||(owner===r.owner&&requested===text(r.animal_id).trim().toUpperCase());
+   const year=birth_date.slice(0,4);
+   if(!birthCounts.has(year))birthCounts.set(year,R.recordedDamBirthCount(rows(),r,birth_date));
+   if(auto&&owner!==r.owner)throw Error("Same-as-dam tagging requires the dam’s owner. For a different owner, enter a different tag.");
+   if(auto&&slot!==birthCounts.get(year)+1)throw Error("Review saved births. Use the next calf number only for an actual additional calf of this dam and year.");
+   const animal_id=auto?R.automaticCalfId(r,birth_date,slot):cleanId(requested);
+   assertNew(owner,animal_id,seen);birthCounts.set(year,birthCounts.get(year)+1);
    const suffix=card.querySelector('[name^="cid_"]').name.slice(4);
    const treatment=readTreatment(card,suffix,birth_date);
    if(treatment)dependentTreatments.push({owner,animal_id,...treatment});

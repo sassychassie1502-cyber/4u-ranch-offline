@@ -27,7 +27,27 @@ function archiveInfo(r){
  }
  return null;
 }
-const displayId=r=>archiveInfo(r)?.id||String(r.animal_id??"");
+function automaticCalfId(dam,born,slot){
+ const id=String(dam.animal_id??"").trim().toUpperCase(),code=TAGS[dam.owner]||"MAIN";
+ if(!id||!validDate(born)||!Number.isInteger(slot)||slot<1||slot>25)throw Error("Choose a valid calf date and number 1–25.");
+ const result="CALF-"+born.slice(0,4)+"-"+code+"-"+id+"-"+slot;
+ if(result.length>80)throw Error("Dam ID too long for automatic tagging. Enter a different calf tag.");
+ return result;
+}
+function calfInfo(r){
+ const id=String(r.animal_id??"").toUpperCase(),d=r.record||{},slot=Number(id.split("-").at(-1));
+ if(!id.startsWith("CALF-")||!d.birth_dam_id||d.birth_dam_owner!==r.owner||!validDate(d.birth_date)||!Number.isInteger(slot)||slot<1||slot>25)return null;
+ try{if(id!==automaticCalfId({owner:d.birth_dam_owner,animal_id:d.birth_dam_id},d.birth_date,slot))return null}catch{return null}
+ return {id:String(d.birth_dam_id),year:d.birth_date.slice(0,4),slot};
+}
+const displayId=r=>archiveInfo(r)?.id||calfInfo(r)?.id||String(r.animal_id??"");
+const displayLabel=r=>{const c=calfInfo(r);return c?c.id+" ("+c.year+" calf "+c.slot+")":displayId(r)};
+function recordedDamBirthCount(records,dam,born){
+ const seen=new Set(),year=born.slice(0,4);
+ for(const r of records){const b=r.record||{};if(validDate(b.birth_date)&&b.birth_date.slice(0,4)===year&&key(b.birth_dam_owner,b.birth_dam_id)===rowKey(dam))seen.add(b.birth_event_id||rowKey(r));}
+ for(const e of historyList(dam.record.calving_events)){if(validDate(e.birth_date)&&e.birth_date.slice(0,4)===year)seen.add(e.birth_event_id||key(e.calf_owner||dam.owner,e.calf_id));}
+ return seen.size;
+}
 const tag=r=>archiveInfo(r)?.code||TAGS[r.owner]||r.record?.tag_color||"";
 const sort=(a,b)=>a.owner.localeCompare(b.owner)||displayId(a).localeCompare(displayId(b),undefined,{numeric:true,sensitivity:"base"});
 function safeKey(s){if(/^sb_publishable_[A-Za-z0-9_-]+$/.test(s))return true;try{let p=s.split(".");return p.length===3&&JSON.parse(atob(p[1].replace(/-/g,"+").replace(/_/g,"/"))).role==="anon"}catch{return false}}
@@ -275,6 +295,6 @@ async function readVault(email){const db=await database();return new Promise((re
 async function writeVault(env,expected){const db=await database();return new Promise((res,rej)=>{const tx=db.transaction("vaults","readwrite"),store=tx.objectStore("vaults"),req=store.get(env.email);let mismatch=false;
  req.onsuccess=()=>{if((req.result?.rev??0)!==expected){mismatch=true;tx.abort()}else store.put(env)};
  tx.oncomplete=()=>{db.close();res()};tx.onabort=tx.onerror=()=>{db.close();rej(Error(mismatch?"Another open ranch window changed device storage. Close this window and reopen the app.":"Device storage is full or unavailable; change not saved."))}})}
-root.Ranch={archiveInfo,displayId,historyList,cropRows,cropYear,cropSex,CROP_DISPOSITIONS,notebookMatch,pastureReport,OWNERS,TAGS,COLORS,FIELDS,clone,maySeeSales,privateSalesRows,key,rowKey,status,today,validDate,target,tag,sort,safeKey,normalizeRow,project,reconcile,dependentIds,Api,ApiError,b64,unb64,random,derive,encrypt,decrypt,readVault,writeVault};
+root.Ranch={archiveInfo,displayId,displayLabel,calfInfo,automaticCalfId,recordedDamBirthCount,historyList,cropRows,cropYear,cropSex,CROP_DISPOSITIONS,notebookMatch,pastureReport,OWNERS,TAGS,COLORS,FIELDS,clone,maySeeSales,privateSalesRows,key,rowKey,status,today,validDate,target,tag,sort,safeKey,normalizeRow,project,reconcile,dependentIds,Api,ApiError,b64,unb64,random,derive,encrypt,decrypt,readVault,writeVault};
 if(typeof module!=="undefined")module.exports=root.Ranch;
 })(typeof window!=="undefined"?window:globalThis);
