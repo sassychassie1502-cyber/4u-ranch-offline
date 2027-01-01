@@ -158,6 +158,20 @@ function cropRows(records){
  }).filter(r=>r.sex).sort((a,b)=>b.year.localeCompare(a.year)||a.owner.localeCompare(b.owner)||a.birth_date.localeCompare(b.birth_date)||String(a.animal_id).localeCompare(String(b.animal_id),undefined,{numeric:true}));
 }
 
+function treatmentEligible(r){
+ return status(r)==="Active"&&(String(r.record.animal_type||"").trim().toLowerCase()!=="calf"||(validDate(r.record.birth_date)&&r.record.birth_date<=today()));
+}
+function duplicateTreatment(r,tx){
+ return historyList(r.record.health_events).some(e=>e.health_kind==="Treatment"&&e.health_date===tx.date&&tx.products.includes(e.product)&&e.reason===tx.reason&&cropText(e.notes)===tx.notes&&["dose","withdrawal_date","followup_date"].every(k=>!cropText(e[k])));
+}
+function birthWeaning(weight,day,born,sex){
+ const n=Number(weight||0);
+ if(!Number.isFinite(n)||n<0||n>3000||Math.abs(n*10-Math.round(n*10))>1e-7)throw Error("Enter a measured weaning weight from 0 to 3,000 lb (one decimal place).");
+ if(!n){if(day)throw Error("Enter the measured weaning weight or clear the weaning date.");return null;}
+ if(!["Heifer","Bull"].includes(sex))throw Error("Choose Heifer or Bull to record a weaning weight.");
+ if(!validDate(day)||!validDate(born)||day<born||day>today())throw Error("Choose an actual weaning date on or after birth, not in the future.");
+ return {weight_lb:n.toFixed(1),weaning_date:day};
+}
 function project(base,queue){
  const map=new Map(base.map(r=>[rowKey(r),normalizeRow(r)]));
  for(const op of queue){
@@ -176,7 +190,7 @@ function project(base,queue){
    const updated={...old,crop_key:op.crop_key,crop_year:op.crop_year,disposition:op.disposition,weight_lb:op.weight_lb,weaning_date:op.weaning_date};
    map.set(k,mark(row,{calf_crop_records:[...entries.filter(e=>cropText(e.crop_key)!==op.crop_key),updated]}));
   }
-  if(op.type==="calf_treatment"){
+  if(op.type==="calf_treatment"||op.type==="animal_treatment"){
    let history=row.record.health_events;
    if(typeof history==="string"){try{history=JSON.parse(history)}catch{history=[]}}
    history=Array.isArray(history)?clone(history):[];
@@ -295,86 +309,6 @@ async function readVault(email){const db=await database();return new Promise((re
 async function writeVault(env,expected){const db=await database();return new Promise((res,rej)=>{const tx=db.transaction("vaults","readwrite"),store=tx.objectStore("vaults"),req=store.get(env.email);let mismatch=false;
  req.onsuccess=()=>{if((req.result?.rev??0)!==expected){mismatch=true;tx.abort()}else store.put(env)};
  tx.oncomplete=()=>{db.close();res()};tx.onabort=tx.onerror=()=>{db.close();rej(Error(mismatch?"Another open ranch window changed device storage. Close this window and reopen the app.":"Device storage is full or unavailable; change not saved."))}})}
-const QUICK_FIELDS=["cow_year","cow_color","animal_type","pasture","breeding_status","days_bred","estimated_due_date","dam","comments"];
-const QUICK_TYPES=["","Cow","Heifer","Calf","Bull","Steer","Unknown"];
-const QUICK_STATUS=["","Bred","Open","Calved","Unknown"];
-const QUICK_LIMIT=250;
-const quickText=v=>v==null||["nan","nat","none"].includes(String(v).trim().toLowerCase())?"":String(v).trim();
-const quickCompact=v=>quickText(v).replace(/[\s:\-]+/g,"").toLowerCase();
-function quickFilter(records,owner,pasture,query){
- const wanted=new Set(String(query??"").split(/[,;\n]+/).filter(v=>quickText(v)).map(quickCompact));
- return records.filter(r=>status(r)==="Active"&&(!owner||r.owner===owner)&&
-  (!pasture||(r.record.pasture||"")=== (pasture==="(Not assigned)"?"":pasture))&&
-  (!wanted.size||[displayId(r),tag(r)+" "+displayId(r),r.owner+" "+displayId(r),r.animal_id,displayLabel(r)].some(v=>wanted.has(quickCompact(v))))).sort(sort);
-}
-function quickPatch(row,proposed){
- if(!proposed||typeof proposed!=="object"||Array.isArray(proposed)||Object.keys(proposed).some(k=>!QUICK_FIELDS.includes(k)))throw Error("Quick Edit permits only the listed cattle fields.");
- const rec=row.record||{},patch={};
- for(const [k,value] of Object.entries(proposed)){
-  let v=quickText(value);if(v===quickText(rec[k]))continue;
-  if(v.length>(k==="comments"?4000:200))throw Error("The entered value is too long.");
-  if(k==="estimated_due_date"&&v){v=v.toUpperCase();if(!["LATE","JUNE/JULY"].includes(v)&&!validDate(v))throw Error("Use YYYY-MM-DD, LATE, JUNE/JULY or blank for the due date.");}
-  if(v===quickText(rec[k]))continue;
-  if(k==="animal_type"&&!QUICK_TYPES.includes(v))throw Error("Choose a valid animal type.");
-  if(k==="breeding_status"&&!QUICK_STATUS.includes(v))throw Error("Choose a valid breeding status.");
-  patch[k]=v;
- }
- if("dam" in patch&&quickText(rec.birth_dam_id))throw Error("The registered calf’s birth dam is protected. Review its full history.");
- if("animal_type" in patch&&calfInfo(row)&&patch.animal_type!=="Calf")throw Error("Use Replacement heifers to promote calves sharing the dam's tag.");
- if(["breeding_status","days_bred","estimated_due_date"].some(k=>k in patch)&&["bull","steer","calf"].includes(quickText(patch.animal_type??rec.animal_type).toLowerCase()))throw Error("Breeding changes require a cow or heifer.");
- return patch;
-}
-function quickPlan(records,proposals){
- if(!Array.isArray(proposals)||!proposals.length||proposals.length>QUICK_LIMIT)throw Error("Select 1 to 250 cattle.");
- const map=new Map(records.map(r=>[rowKey(r),r])),seen=new Set(),plan=[];
- for(const p of proposals){
-  const k=rowKey(p.target),r=map.get(k);
-  if(seen.has(k)||!r||String(r.updated_at)!==String(p.target.version)||status(r)!=="Active")throw Error("A selected animal changed. Reload the list and review.");
-  seen.add(k);
-  let patch;try{patch=quickPatch(r,p.fields)}catch(e){throw Error(r.owner+" "+displayLabel(r)+": "+e.message)}
-  if(Object.keys(patch).length)plan.push({target:target(r),label:r.owner+" · "+tag(r)+" "+displayLabel(r),old:Object.fromEntries(Object.keys(patch).map(k=>[k,quickText(r.record[k])])),patch});
- }
- if(!plan.length)throw Error("No changes to preview.");
- return plan;
-}
-// Check new dam references against actual saved identities (not duplicated
-// visible calf tag numbers) and reject self, ambiguous and cyclic links.
-function quickCheckDams(records,plan){
- const changed=plan.filter(p=>"dam" in p.patch&&p.patch.dam);
- if(!changed.length)return;
- const patches=new Map(plan.map(p=>[rowKey(p.target),p.patch]));
- const proposed=records.map(r=>({...r,record:{...r.record,...(patches.get(rowKey(r))||{})}}));
- const byKey=new Map(proposed.map(r=>[rowKey(r),r]));
- const aliases=Object.fromEntries(Object.entries(TAGS).map(([o,t])=>[t,o]));
- for(const r of proposed)aliases[r.owner.toUpperCase()]=r.owner;
- const prefixes=Object.keys(aliases).sort((a,b)=>b.length-a.length);
- const lookup=v=>{
-  const raw=quickText(v),u=raw.toUpperCase();if(!raw)return [];
-  for(const prefix of prefixes){
-   if(!u.startsWith(prefix))continue;
-   const rest=u.slice(prefix.length);
-   if(/^(?:\s*[:\-]\s*|\s+)/.test(rest)){
-    const k=key(aliases[prefix],rest.replace(/^(?:\s*[:\-]\s*|\s+)/,""));
-    return byKey.has(k)?[k]:[];
-   }
-  }
-  const matches=new Set(proposed.filter(r=>quickText(r.animal_id).toLowerCase()===raw.toLowerCase()).map(rowKey));
-  for(const [owner,t] of Object.entries(TAGS))if(u.startsWith(t)&&/^\d/.test(u.slice(t.length))){const k=key(owner,u.slice(t.length));if(byKey.has(k))matches.add(k)}
-  return [...matches];
- };
- for(const p of changed){
-  const start=rowKey(p.target),matches=lookup(p.patch.dam);
-  if(matches.length!==1||matches[0]===start)throw Error(p.label+": dam must identify one different animal.");
-  const mother=byKey.get(matches[0]);
-  if(["bull","steer","calf"].includes(quickText(mother.record.animal_type).toLowerCase()))throw Error(p.label+": dam must be an adult female.");
-  const visited=new Set([start]);let k=matches[0];
-  while(k){
-   if(visited.has(k))throw Error(p.label+": circular dam relationship.");
-   visited.add(k);const next=lookup(byKey.get(k)?.record?.dam);k=next.length===1?next[0]:null;
-  }
- }
-}
-
-root.Ranch={QUICK_FIELDS,QUICK_TYPES,QUICK_STATUS,QUICK_LIMIT,quickFilter,quickPatch,quickPlan,quickCheckDams,archiveInfo,displayId,displayLabel,calfInfo,automaticCalfId,recordedDamBirthCount,historyList,cropRows,cropYear,cropSex,CROP_DISPOSITIONS,notebookMatch,pastureReport,OWNERS,TAGS,COLORS,FIELDS,clone,maySeeSales,privateSalesRows,key,rowKey,status,today,validDate,target,tag,sort,safeKey,normalizeRow,project,reconcile,dependentIds,Api,ApiError,b64,unb64,random,derive,encrypt,decrypt,readVault,writeVault};
+root.Ranch={archiveInfo,displayId,displayLabel,calfInfo,automaticCalfId,recordedDamBirthCount,historyList,cropRows,cropYear,cropSex,CROP_DISPOSITIONS,notebookMatch,pastureReport,OWNERS,TAGS,COLORS,FIELDS,clone,maySeeSales,privateSalesRows,key,rowKey,status,today,validDate,target,tag,sort,safeKey,normalizeRow,treatmentEligible,duplicateTreatment,birthWeaning,project,reconcile,dependentIds,Api,ApiError,b64,unb64,random,derive,encrypt,decrypt,readVault,writeVault};
 if(typeof module!=="undefined")module.exports=root.Ranch;
 })(typeof window!=="undefined"?window:globalThis);

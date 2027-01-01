@@ -1,34 +1,41 @@
-4U RANCH — QUICK EDIT
+4U RANCH — ALL CATTLE TREATMENTS / OFFLINE UPDATE
 
-1. Sync all phones. Update the Streamlit GitHub repository with the
-   separate 4U_Ranch_app_quick_edit.py renamed to app.py.
-2. Extract this ZIP. Replace app.js, core.js and sw.js from website/
-   at the root of the existing offline GitHub Pages repository.
-   Keep config.js, HTML, styles, icons and encrypted phone storage.
-3. Once published, open the phone app on Wi-Fi, sync, close and reopen.
-   Do not uninstall or clear storage when uploads are pending.
+1. On each phone, open the offline app, connect to Wi-Fi and Sync now.
+   Make sure it says Nothing waiting to upload before updating.
+   Do not uninstall the app or clear browser data.
 
-Website: Quick Edit tab > filter by owner, pasture or comma-separated
-tags. Spreadsheet rows allows up to 50 rows per page and multiple columns.
-Bulk change allows up to 250 selected animals and multiple fields. Choose
-only the fields to change. Blank deliberately clears a selected field.
-Preview first, then save. The website creates a database backup before
-writing the reviewed batch. If another person changes a record, review it
-again; no stale version is overwritten.
+2. In Supabase SQL Editor, open a new query and run the contents of the
+   separately supplied 4U_Ranch_Offline_All_Cattle_Treatments.sql file.
+   This updates the sync function only and reports the cattle count.
+   If it reports an error, stop and request help. Do not install old SQL.
 
-Offline app: Home > Quick Edit > choose owner/pasture/tag filter, field,
-and Rows or Bulk. Load matching cattle. Row editing shows one selected
-field for each animal (up to 50). Bulk sets one field for up to 250
-selected cattle. Preview first, confirm, and save to the encrypted queue.
-Existing version-checked sync uploads edits individually; a conflict
-holds the remaining queue for review. No direct database backup from the
-phone; normal database backups and edit history continue after sync.
-Unsaved form changes are not queued.
+3. In the Streamlit GitHub repository, replace
+   4U_Ranch_Cattle_Records/app.py with the separate
+   4U_Ranch_app_all_cattle_treatments.py file and commit.
 
-Quick Edit only corrects current active records. Use Move pasture to log
-actual movement history, Pregnancy checks for actual pregnancy checks,
-and Quick Calving for actual births. Identity, saved birth linkage,
-sale prices/status and historical data are protected. Cow-year letters
-and asterisks are kept. A new dam reference must identify exactly one
-different adult female and not create a circular relationship.
-The update requires no new SQL. Live installation and sync must be checked.
+4. Extract this ZIP. In the existing offline GitHub Pages repository,
+   replace app.js, core.js and sw.js at the same location as index.html.
+   They are inside website/ here. Do not change the existing config.js,
+   HTML, CSS, icons or device storage. Commit the three replacement files.
+
+5. When Pages finishes publishing, open the offline app on Wi-Fi,
+   refresh, close and reopen it, and sync. This refreshes the offline
+   shell while retaining the encrypted cattle and pending queue.
+   Verify Treatments lists cows, heifers, bulls and recorded calves.
+   Test using an actual treatment entry only. Review Sync and the website
+   Treatment history to confirm the same record is present.
+
+Treatments may be recorded on any active animal; calves must have a
+recorded birth. Search the owner's tag, choose the animal type and select
+the individual animal. Same-tag twins stay separate. Check the actual
+products given and fill in the reason and date. The phone records the
+entry locally before uploading. The website uses the same health history.
+
+Quick Calving no longer includes treatment fields. Optional measured
+weaning weight and actual weaning date are available. Leave 0 and blank
+date for newborns. Quick Calving also links to Calf Crop for later weights.
+The birth and related weight are queued in order; a real birth is saved
+before the weight is uploaded. Existing history and sale privacy remain.
+
+Local code and mock-data tests passed; actual deployed sync and SQL
+installation have not been verified. Do not enter invented test records.
