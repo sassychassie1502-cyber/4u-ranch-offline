@@ -3,7 +3,7 @@
 "use strict";
 const OWNERS=["DUANE","DARRICK","DUSTIN","DEVIN","DARRON","ROSELYNN","KATHRYNN","EVELYNN","Main Herd"];
 const TAGS={DUANE:"W",DARRICK:"G",DUSTIN:"Y",DEVIN:"O",DARRON:"R",ROSELYNN:"B",KATHRYNN:"TEAL",EVELYNN:"P"};
-const COLORS=["","BLACK","RED","BWF","BB","RWF","RB","BBZ","RBZ"];
+const COLORS=["","BLACK","RED","BWF","BB","RWF","RB","BBZ","RBZ","HEREFORD"];
 const FIELDS=["days_bred","breeding_status","estimated_due_date","actual_calving_date","calving_ease","dam","calf_sex","calf_color","cow_color","cow_year","animal_type","comments","pasture","bull_from","bull_purchase_date","bull_purchase_price"];
 const clone=x=>JSON.parse(JSON.stringify(x));
 const SALE_PRIVATE_FIELDS=new Set(["sale_date","sale_price","sale_buyer","sale_notes"]);
